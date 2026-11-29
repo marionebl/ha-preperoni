@@ -5,6 +5,9 @@ doc_set:
   fields:
     path: {required: true, selector: {text: }}
     data: {required: true, selector: {object: }}
+doc_set_many:
+  fields:
+    docs: {required: true, selector: {object: }}
 doc_update:
   fields:
     path: {required: true, selector: {text: }}

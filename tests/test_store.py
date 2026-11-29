@@ -104,3 +104,18 @@ async def test_survives_reload(hass: HomeAssistant, setup) -> None:
     assert (await call(hass, "doc_get", {"path": "c/b"}))["data"] == {"v": 2}
     ch = await call(hass, "changes", {"since_rev": 0})
     assert [c["path"] for c in ch["changes"]] == ["c/a", "c/b"] and ch["rev"] == 3
+
+
+async def test_set_many(hass: HomeAssistant, setup) -> None:
+    docs = [{"path": f"t/{i}", "data": {"i": i}} for i in range(3)]
+    assert await call(hass, "doc_set_many", {"docs": docs}) == {"rev": 3}
+    got = await call(hass, "doc_list", {"collection": "t"})
+    assert [d["data"]["i"] for d in got["docs"]] == [0, 1, 2]
+    # A rejected path fails the whole call before any write.
+    bad = [{"path": "t/9", "data": {}}, {"path": "images/x", "data": {}}]
+    with pytest.raises(ServiceValidationError):
+        await call(hass, "doc_set_many", {"docs": bad})
+    with pytest.raises(ServiceValidationError):
+        await call(hass, "doc_set_many", {"docs": [{"path": "t/a b", "data": {}}]})
+    assert (await call(hass, "doc_get", {"path": "t/9"}))["exists"] is False
+    assert (await call(hass, "changes", {"since_rev": 0}))["rev"] == 3

@@ -25,6 +25,18 @@ SERVICES: dict[str, tuple[vol.Schema, SupportsResponse]] = {
         vol.Schema({vol.Required("path"): PATH, vol.Required("data"): dict}),
         SupportsResponse.OPTIONAL,
     ),
+    # One call for many documents: the page copies thousands through MCP.
+    "doc_set_many": (
+        vol.Schema(
+            {
+                vol.Required("docs"): vol.All(
+                    [vol.Schema({vol.Required("path"): PATH, vol.Required("data"): dict})],
+                    vol.Length(min=1, max=500),
+                )
+            }
+        ),
+        SupportsResponse.OPTIONAL,
+    ),
     "doc_update": (
         vol.Schema({vol.Required("path"): PATH, vol.Required("data"): dict}),
         SupportsResponse.OPTIONAL,
@@ -94,6 +106,8 @@ async def _handle(call: ServiceCall) -> ServiceResponse:
             return rt.start_photos()
     if call.service == "doc_set":
         rev = store.set(d["path"], d["data"])
+    elif call.service == "doc_set_many":
+        rev = store.set_many(d["docs"])
     elif call.service == "doc_update":
         rev = store.update(d["path"], d["data"])
     else:

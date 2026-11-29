@@ -120,6 +120,18 @@ class DocStore:
         """Replace a document."""
         return self._write(path, data, merge=False)
 
+    def set_many(self, docs: list[dict[str, Any]]) -> int:
+        """Replace several documents; checks every path before the first write."""
+        for d in docs:
+            if split_path(d["path"])[0] in REJECTED:
+                raise ServiceValidationError(
+                    f"Collection '{d['path']}' is not stored; use download_photos for photos"
+                )
+        rev = self.rev
+        for d in docs:
+            rev = self._write(d["path"], d["data"], merge=False)
+        return rev
+
     def update(self, path: str, data: dict[str, Any]) -> int:
         """Shallow top-level merge (creates when missing)."""
         return self._write(path, data, merge=True)
