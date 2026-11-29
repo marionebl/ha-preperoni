@@ -1,0 +1,43 @@
+# Preperoni
+
+Home Assistant custom integration that is the source of truth for the Preperoni
+meal planner: recipes, meal plans and the page's other documents, plus recipe photos.
+Other integrations (for example `food_intake`) read recipes through its services.
+
+## Install (HACS)
+
+1. HACS > Integrations > three-dot menu > Custom repositories.
+2. Add `https://github.com/marionebl/ha-preperoni` as category *Integration*.
+3. Install Preperoni, restart Home Assistant.
+4. Settings > Devices & services > Add integration > Preperoni (single instance, no fields).
+
+## Storage
+
+Documents live at `<collection>/<doc_id>` (segments `[A-Za-z0-9_\-.~:@+]{1,200}`), one
+HA store per collection. Every write bumps a global `rev`; deletions are kept as
+tombstones so a client can sync with `changes`. The `images` collection is not stored.
+
+## Services
+
+| Service | Data | Response |
+|---|---|---|
+| `doc_get` | `path` | `{exists, data, rev}` |
+| `doc_set` / `doc_update` (shallow merge) | `path`, `data` | `{rev}` |
+| `doc_delete` | `path` | `{rev}` |
+| `doc_list` | `collection`, `offset=0`, `limit=100` (max 200) | `{docs: [{id, data, rev}], total, rev}` |
+| `changes` | `since_rev`, `limit_bytes=500000` | `{rev, changes: [{path, data or null, rev}], more}` |
+| `search` | `query`, `tags?`, `limit=20` | `{recipes: [{id, title, servings, ingredients}]}` |
+| `get_recipe` | `recipe_id` | `{recipe}` (adds `photo` when downloaded) |
+| `download_photos` | none | starts a background download to `/config/www/preperoni/img/` |
+
+Recipe views are computed from `chunks/<n>` (`recipes` list), `patches/<recipe_id>`
+(merged over the recipe; a patch with a title and no chunk recipe is a new recipe) and
+`state/overlay` (`liked`, `removed`, `servings`, `prefs.portions`). Plans come from
+`plans/<year>-<week>`; today's choice from `state/today`.
+
+## Entities
+
+- `sensor.preperoni_recipes`: recipe count; attributes `rev`, `updated_at`, `photos_done`, `photos_total`, `photos_failed`.
+- `sensor.preperoni_week`: ISO week; attributes `recipes`, `portions`, `note`.
+- `sensor.preperoni_today`: title of today's recipe; attributes `recipe_id`, `title`, `servings` (portions), `ingredients` (scaled), `image_url`, `week`.
+- `image.preperoni_today`: today's photo.

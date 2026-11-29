@@ -1,0 +1,128 @@
+"""The Preperoni integration: recipes, photos and meal plan as a document store."""
+
+from __future__ import annotations
+
+from typing import Any
+
+import voluptuous as vol
+
+from homeassistant.const import Platform
+from homeassistant.core import HomeAssistant, ServiceCall, ServiceResponse, SupportsResponse
+from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers.typing import ConfigType
+
+from .const import DOMAIN
+from .runtime import PreperoniConfigEntry, Runtime
+from .store import check_collection
+
+PLATFORMS = [Platform.SENSOR, Platform.IMAGE]
+CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
+
+PATH = cv.string
+SERVICES: dict[str, tuple[vol.Schema, SupportsResponse]] = {
+    "doc_get": (vol.Schema({vol.Required("path"): PATH}), SupportsResponse.ONLY),
+    "doc_set": (
+        vol.Schema({vol.Required("path"): PATH, vol.Required("data"): dict}),
+        SupportsResponse.OPTIONAL,
+    ),
+    "doc_update": (
+        vol.Schema({vol.Required("path"): PATH, vol.Required("data"): dict}),
+        SupportsResponse.OPTIONAL,
+    ),
+    "doc_delete": (vol.Schema({vol.Required("path"): PATH}), SupportsResponse.OPTIONAL),
+    "doc_list": (
+        vol.Schema(
+            {
+                vol.Required("collection"): cv.string,
+                vol.Optional("offset", default=0): vol.All(int, vol.Range(min=0)),
+                vol.Optional("limit", default=100): vol.All(int, vol.Range(min=1, max=200)),
+            }
+        ),
+        SupportsResponse.ONLY,
+    ),
+    "changes": (
+        vol.Schema(
+            {
+                vol.Required("since_rev"): vol.All(int, vol.Range(min=0)),
+                vol.Optional("limit_bytes", default=500000): vol.All(
+                    int, vol.Range(min=1)
+                ),
+            }
+        ),
+        SupportsResponse.ONLY,
+    ),
+    "search": (
+        vol.Schema(
+            {
+                vol.Required("query"): cv.string,
+                vol.Optional("tags", default=[]): vol.All(cv.ensure_list, [cv.string]),
+                vol.Optional("limit", default=20): vol.All(int, vol.Range(min=1, max=200)),
+            }
+        ),
+        SupportsResponse.ONLY,
+    ),
+    "get_recipe": (vol.Schema({vol.Required("recipe_id"): cv.string}), SupportsResponse.ONLY),
+    "download_photos": (vol.Schema({}), SupportsResponse.OPTIONAL),
+}
+
+
+def _runtime(hass: HomeAssistant) -> Runtime:
+    entries = hass.config_entries.async_loaded_entries(DOMAIN)
+    if not entries:
+        from homeassistant.exceptions import ServiceValidationError
+
+        raise ServiceValidationError("Preperoni is not set up")
+    return entries[0].runtime_data
+
+
+async def _handle(call: ServiceCall) -> ServiceResponse:
+    rt = _runtime(call.hass)
+    d: dict[str, Any] = call.data
+    store = rt.store
+    match call.service:
+        case "doc_get":
+            return store.get(d["path"])
+        case "doc_list":
+            return store.list(check_collection(d["collection"]), d["offset"], d["limit"])
+        case "changes":
+            return store.changes(d["since_rev"], d["limit_bytes"])
+        case "search":
+            return {"recipes": rt.search(d["query"], d["tags"], d["limit"])}
+        case "get_recipe":
+            return {"recipe": rt.get_recipe(d["recipe_id"])}
+        case "download_photos":
+            return rt.start_photos()
+    if call.service == "doc_set":
+        rev = store.set(d["path"], d["data"])
+    elif call.service == "doc_update":
+        rev = store.update(d["path"], d["data"])
+    else:
+        rev = store.delete(d["path"])
+    rt.refresh()
+    return {"rev": rev}
+
+
+async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
+    """Register services (stay available while the entry reloads)."""
+    for name, (schema, response) in SERVICES.items():
+        hass.services.async_register(
+            DOMAIN, name, _handle, schema=schema, supports_response=response
+        )
+    return True
+
+
+async def async_setup_entry(hass: HomeAssistant, entry: PreperoniConfigEntry) -> bool:
+    """Load the store and forward the platforms."""
+    rt = Runtime(hass, entry)
+    await rt.async_start()
+    entry.runtime_data = rt
+    await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+    return True
+
+
+async def async_unload_entry(hass: HomeAssistant, entry: PreperoniConfigEntry) -> bool:
+    """Flush pending writes and unload."""
+    ok = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
+    if ok:
+        await entry.runtime_data.store.async_flush()
+    return ok

@@ -1,0 +1,32 @@
+doc_get:
+  fields:
+    path: {required: true, example: "plans/2026-49", selector: {text: }}
+doc_set:
+  fields:
+    path: {required: true, selector: {text: }}
+    data: {required: true, selector: {object: }}
+doc_update:
+  fields:
+    path: {required: true, selector: {text: }}
+    data: {required: true, selector: {object: }}
+doc_delete:
+  fields:
+    path: {required: true, selector: {text: }}
+doc_list:
+  fields:
+    collection: {required: true, selector: {text: }}
+    offset: {selector: {number: {min: 0, mode: box}}}
+    limit: {selector: {number: {min: 1, max: 200, mode: box}}}
+changes:
+  fields:
+    since_rev: {required: true, selector: {number: {min: 0, mode: box}}}
+    limit_bytes: {selector: {number: {min: 1, mode: box}}}
+search:
+  fields:
+    query: {required: true, selector: {text: }}
+    tags: {selector: {object: }}
+    limit: {selector: {number: {min: 1, max: 200, mode: box}}}
+get_recipe:
+  fields:
+    recipe_id: {required: true, selector: {text: }}
+download_photos:

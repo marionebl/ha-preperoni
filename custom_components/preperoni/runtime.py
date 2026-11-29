@@ -1,0 +1,200 @@
+"""Runtime state: store, cached views, photo download."""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+import re
+from pathlib import Path
+from typing import Any
+
+from homeassistant.config_entries import ConfigEntry
+from homeassistant.core import HomeAssistant, callback
+from homeassistant.exceptions import ServiceValidationError
+from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from homeassistant.helpers.dispatcher import async_dispatcher_send
+from homeassistant.helpers.event import async_track_time_change
+
+from .const import PHOTO_DIR, PHOTO_URL, SIGNAL_UPDATE
+from .store import DocStore
+from .views import Snapshot, build_snapshot, scaled_ingredients
+
+_LOGGER = logging.getLogger(__name__)
+SAFE_ID = re.compile(r"^[A-Za-z0-9_-]{1,200}$")
+CONCURRENCY = 2
+
+type PreperoniConfigEntry = ConfigEntry[Runtime]
+
+
+def search_view(recipe: dict[str, Any]) -> dict[str, Any]:
+    """The contract shape food_intake reads."""
+    return {
+        "id": recipe["id"],
+        "title": recipe.get("title"),
+        "servings": recipe.get("servings"),
+        "ingredients": [
+            {"name": i.get("name"), "quantity": i.get("quantity"), "unit": i.get("unit")}
+            for i in recipe.get("ingredients") or []
+        ],
+    }
+
+
+class Runtime:
+    """Holds the store, the cached snapshot and photo progress."""
+
+    def __init__(self, hass: HomeAssistant, entry: ConfigEntry) -> None:
+        self.hass = hass
+        self.entry = entry
+        self.store = DocStore(hass)
+        self.snapshot: Snapshot
+        self.photos = {"photos_done": 0, "photos_total": 0, "photos_failed": 0}
+        self._photo_files: set[str] = set()
+        self._downloading = False
+
+    @property
+    def photo_dir(self) -> Path:
+        return Path(self.hass.config.path(PHOTO_DIR))
+
+    async def async_start(self) -> None:
+        """Load data, index photos, recompute at midnight."""
+        await self.store.async_load()
+        self._photo_files = await self.hass.async_add_executor_job(self._scan_photos)
+        self.snapshot = build_snapshot(self.store)
+        self.entry.async_on_unload(
+            async_track_time_change(
+                self.hass, self._midnight, hour=0, minute=0, second=0
+            )
+        )
+
+    def _scan_photos(self) -> set[str]:
+        d = self.photo_dir
+        return {p.name for p in d.iterdir()} if d.is_dir() else set()
+
+    @callback
+    def _midnight(self, _now: Any) -> None:
+        self.refresh()
+
+    @callback
+    def refresh(self) -> None:
+        """Recompute views and notify entities."""
+        self.snapshot = build_snapshot(self.store)
+        async_dispatcher_send(self.hass, SIGNAL_UPDATE)
+
+    def photo_url(self, recipe_id: str) -> str | None:
+        """Local URL when the file exists."""
+        name = f"{recipe_id}.jpg"
+        return f"{PHOTO_URL}/{name}" if name in self._photo_files else None
+
+    # Typed reads
+
+    def search(
+        self, query: str, tags: list[str], limit: int
+    ) -> list[dict[str, Any]]:
+        q = query.strip().lower()
+        words = q.split()
+        hits: list[tuple[int, int, str, dict[str, Any]]] = []
+        removed = (self.store.data("state", "overlay") or {}).get("removed") or {}
+        for r in self.snapshot.recipes.values():
+            title = str(r.get("title") or "")
+            low = title.lower()
+            if removed.get(r["id"]) or not all(w in low for w in words):
+                continue
+            if tags and not set(tags) <= set(r.get("tags") or []):
+                continue
+            rank = 0 if low == q else 1 if q and q in low else 2
+            hits.append((rank, len(title), low, r))
+        hits.sort(key=lambda h: h[:3])
+        return [search_view(h[3]) for h in hits[:limit]]
+
+    def get_recipe(self, recipe_id: str) -> dict[str, Any]:
+        recipe = self.snapshot.recipes.get(recipe_id)
+        if recipe is None:
+            raise ServiceValidationError(f"Unknown recipe: {recipe_id}")
+        out = dict(recipe)
+        if photo := self.photo_url(recipe_id):
+            out["photo"] = photo
+        return out
+
+    def today(self) -> dict[str, Any] | None:
+        """Today's recipe with scaled ingredients, or None."""
+        snap = self.snapshot
+        recipe = snap.recipes.get(snap.today_id or "")
+        if recipe is None:
+            return None
+        return {
+            "recipe_id": recipe["id"],
+            "title": recipe.get("title"),
+            "servings": snap.portions,
+            "ingredients": scaled_ingredients(recipe, snap.portions),
+            "image_url": self.photo_url(recipe["id"]) or recipe.get("image_url"),
+            "week": snap.week,
+        }
+
+    # Photos
+
+    def _targets(self) -> list[tuple[str, str]]:
+        out = []
+        removed = (self.store.data("state", "overlay") or {}).get("removed") or {}
+        for rid, r in self.snapshot.recipes.items():
+            if not SAFE_ID.match(rid) or removed.get(rid):
+                continue
+            pairs = [(r.get("image_url"), f"{rid}.jpg")]
+            for n, step in enumerate(r.get("steps") or []):
+                pairs.append((step.get("imageUrl"), f"{rid}-s{n}.jpg"))
+            out += [
+                (u, name)
+                for u, name in pairs
+                if isinstance(u, str) and u.startswith(("http://", "https://"))
+            ]
+        return out
+
+    def start_photos(self) -> dict[str, Any]:
+        """Start the background download unless one is running."""
+        if self._downloading:
+            return {"started": False, **self.photos}
+        targets = self._targets()
+        self._downloading = True
+        self.photos = {
+            "photos_done": 0,
+            "photos_total": len(targets),
+            "photos_failed": 0,
+        }
+        self.entry.async_create_background_task(
+            self.hass, self._download(targets), "preperoni_photos"
+        )
+        return {"started": True, **self.photos}
+
+    async def _download(self, targets: list[tuple[str, str]]) -> None:
+        session = async_get_clientsession(self.hass)
+        sem = asyncio.Semaphore(CONCURRENCY)
+
+        async def one(url: str, name: str) -> None:
+            async with sem:
+                try:
+                    if name in self._photo_files:
+                        pass
+                    else:
+                        async with session.get(url) as resp:
+                            if resp.status != 200:
+                                raise ValueError(f"HTTP {resp.status}")
+                            body = await resp.read()
+                        await self.hass.async_add_executor_job(self._write, name, body)
+                        self._photo_files.add(name)
+                    self.photos["photos_done"] += 1
+                except Exception as err:  # noqa: BLE001 - one bad image must not stop the rest
+                    _LOGGER.debug("Photo %s failed: %s", name, err)
+                    self.photos["photos_failed"] += 1
+                self.refresh()
+
+        try:
+            await asyncio.gather(*(one(u, n) for u, n in targets))
+        finally:
+            self._downloading = False
+            self.refresh()
+
+    def _write(self, name: str, body: bytes) -> None:
+        d = self.photo_dir
+        d.mkdir(parents=True, exist_ok=True)
+        tmp = d / f"{name}.part"
+        tmp.write_bytes(body)
+        tmp.replace(d / name)
