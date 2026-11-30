@@ -312,40 +312,38 @@ COOKIT_PROGRAMS = [
     "KneadingHeavyDough", "SteamingHigh", "SteamingMiddle", "DoughProving", "SousVide",
 ]
 
-COOKIT_COMMAND = {
-    "program": _choice(COOKIT_PROGRAMS, required=True),
-    "userInstruction": _text(required=True),
-    "targetTemperatureC": _number(),
-    "speedLevel": _number(),
-    "durationSec": _number(),
-    "tool": _choice(["None", "Stirrer", "Knife", "Whisk", "DiscRaspingFine"]),
-    "lidState": _choice(["Closed", "Open"]),
-    "measuringCupState": _choice(["Inserted", "TakenOut"]),
-    "exitCriteria": _choice(["TimeExpired", "UserConfirmation", "TemperatureReached"]),
-    "toolChangeAction": _choice(["Add", "Remove"]),
-    "targetWeightG": _number(),
-    "targetVolumeMl": _number(),
-    "conversionFactor": _number(),
-    "hintText": _text(),
-    "userInstructionDuringOperation": _text(),
-    "stepPicture": _text(),
-}
-
+# Every field is required. Optional fields in a step list made live HA fail: "Schema is too
+# complex", or steps cut off mid-string. The AI marks an unset value with 0, "None" or "".
 COOKIT_STEP = {
     "title": _text(required=True),
-    "imageUrl": _text(),
-    "ingredientNames": _text(multiple=True),
-    "cookitCommand": _object(COOKIT_COMMAND),
+    "imageUrl": _text(required=True),
+    "ingredientNames": _text(required=True, multiple=True),
+    "program": _choice(["Manual", *COOKIT_PROGRAMS], required=True),
+    "userInstruction": _text(required=True),
+    "targetTemperatureC": _number(required=True),
+    "speedLevel": _number(required=True),
+    "durationSec": _number(required=True),
+    "tool": _choice(["None", "Stirrer", "Knife", "Whisk", "DiscRaspingFine"], required=True),
+    "lidState": _choice(["None", "Closed", "Open"], required=True),
+    "measuringCupState": _choice(["None", "Inserted", "TakenOut"], required=True),
+    "exitCriteria": _choice(["None", "TimeExpired", "UserConfirmation", "TemperatureReached"], required=True),
+    "toolChangeAction": _choice(["None", "Add", "Remove"], required=True),
+    "targetWeightG": _number(required=True),
+    "targetVolumeMl": _number(required=True),
+    "conversionFactor": _number(required=True),
+    "hintText": _text(required=True),
+    "userInstructionDuringOperation": _text(required=True),
 }
+COOKIT_COMMAND_FIELDS = [k for k in COOKIT_STEP if k not in ("title", "imageUrl", "ingredientNames")]
 
 COOKIT_STRUCTURE = {
     "native": _choice(["normal", "cookit"], required=True),
-    "unsuitableForCookit": _bool(),
-    "unsuitableReason": _text(),
+    "unsuitableForCookit": _bool(required=True),
+    "unsuitableReason": _text(required=True),
     "converted": _objects(COOKIT_STEP, required=True),
 }
 
-# A second call: the API allows 24 optional parameters per schema, and one step list has 18.
+# A second call keeps the first answer short when the input is already Cookit text.
 COOKIT_TEXT_STRUCTURE = {"structuredCookitSteps": _objects(COOKIT_STEP, required=True)}
 COOKIT_TEXT_TASK = (
     "\n\nTASK FOR THIS CALL: the input is Cookit-native text. Apply only the COOKIT-NATIVE-TEXT "
@@ -382,11 +380,11 @@ COOKIT→NORMAL RULES: drop ALL cookitCommand fields, rewrite as conventional pa
 COOKIT_FIELDS = """
 FIELDS:
   * native: 'cookit' if the instructions delegate to a Bosch Cookit / kitchen machine (speed levels, the Cookit bowl, blade attachment, automatic programs, 'Cookit:' prefixes). 'normal' otherwise.
-  * unsuitableForCookit: only when native='normal' and the core technique cannot be reproduced on the Cookit. Then `converted` MUST equal the input steps verbatim with no cookitCommand.
-  * unsuitableReason: one short sentence naming the impossible technique. Required when unsuitableForCookit is true; omit otherwise.
+  * unsuitableForCookit: true only when native='normal' and the core technique cannot be reproduced on the Cookit. Then `converted` MUST equal the input steps verbatim with no cookitCommand.
+  * unsuitableReason: one short sentence naming the impossible technique. Required when unsuitableForCookit is true; '' otherwise.
   * converted: the same recipe rewritten in the opposite mode, as one ordered timeline. Length need not match the input.
   * structuredCookitSteps: only in a separate call that asks for it. One entry per input step, same order.
-  * Each step has title, imageUrl (carry over verbatim, or omit), ingredientNames (carry over verbatim) and cookitCommand. Omit cookitCommand for manual / parallel-prep steps. A cookitCommand needs 'program' and 'userInstruction'. The Cookit ceiling is 160 degrees C.
+  * Each step has title, imageUrl (carry over verbatim), ingredientNames (carry over verbatim) and the fields of its cookitCommand (program, userInstruction, targetTemperatureC, speedLevel, durationSec, tool, lidState, measuringCupState, exitCriteria, toolChangeAction, targetWeightG, targetVolumeMl, conversionFactor, hintText, userInstructionDuringOperation). A step with cookitCommand: null has program 'Manual'. Every field is required: write 0 for a number, 'None' for a choice and '' for a text that does not apply. The Cookit ceiling is 160 degrees C.
 """
 
 
@@ -431,8 +429,17 @@ def original_steps(recipe: dict[str, Any]) -> list[dict[str, Any]]:
     return out
 
 
+def _command(s: dict[str, Any]) -> dict[str, Any] | None:
+    """The cookitCommand of a flat AI step, without unset values. Program Manual means none."""
+    if s.get("program") in (None, "", "Manual"):
+        return None
+    cmd = {k: s[k] for k in COOKIT_COMMAND_FIELDS if s.get(k) not in (None, 0, "", "None")}
+    cmd.setdefault("userInstruction", s.get("title"))
+    return cmd
+
+
 def clean_cookit_steps(raw: Any, field: str) -> list[dict[str, Any]]:
-    """Port of normaliseStep. A missing cookitCommand means a manual step."""
+    """Port of normaliseStep for the flat steps of COOKIT_STEP."""
     if not isinstance(raw, list):
         raise HomeAssistantError(f"AI task returned {field} that is not a list")
     out = []
@@ -440,7 +447,7 @@ def clean_cookit_steps(raw: Any, field: str) -> list[dict[str, Any]]:
         where = f"{field}[{i}]"
         if not isinstance(s, dict) or not isinstance(s.get("title"), str) or not s["title"]:
             raise HomeAssistantError(f"{where}.title is missing")
-        cmd = s.get("cookitCommand") or None
+        cmd = _command(s)
         if cmd is not None:
             if not isinstance(cmd, dict) or not cmd.get("program") or not cmd.get("userInstruction"):
                 raise HomeAssistantError(f"{where}.cookitCommand needs program and userInstruction")

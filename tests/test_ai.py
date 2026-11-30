@@ -138,6 +138,12 @@ def test_structures_stay_under_the_anthropic_optional_limit(name: str) -> None:
     assert optional_count(json_schema(getattr(ai_mod, name))) <= 24
 
 
+@pytest.mark.parametrize("name", ["COOKIT_STRUCTURE", "COOKIT_TEXT_STRUCTURE"])
+def test_cookit_structures_have_no_optional_fields(name: str) -> None:
+    # Live HA: optional fields in step lists gave "Schema is too complex" or steps cut off mid-string.
+    assert optional_count(json_schema(getattr(ai_mod, name))) == 0
+
+
 async def seed_week(hass: HomeAssistant, prefs: dict[str, Any] | None = None) -> None:
     await put(
         hass,
@@ -279,6 +285,18 @@ async def test_failed_call_is_wrapped(hass: HomeAssistant, setup, ai: FakeAI) ->
 CMD = {"program": "Sweating", "userInstruction": "Sweat onions", "targetTemperatureC": 120}
 
 
+def flat(title: str, cmd: dict[str, Any] | None = None, **step: Any) -> dict[str, Any]:
+    """A step as the AI returns it: every field set, 0 / "None" / "" where it does not apply."""
+    out: dict[str, Any] = {
+        "title": title, "imageUrl": "", "ingredientNames": [], "program": "Manual",
+        "userInstruction": "", "targetTemperatureC": 0, "speedLevel": 0, "durationSec": 0,
+        "tool": "None", "lidState": "None", "measuringCupState": "None", "exitCriteria": "None",
+        "toolChangeAction": "None", "targetWeightG": 0, "targetVolumeMl": 0, "conversionFactor": 0,
+        "hintText": "", "userInstructionDuringOperation": "",
+    }
+    return {**out, **(cmd or {}), **step}
+
+
 async def seed_steps(hass: HomeAssistant, **extra: Any) -> None:
     await put(
         hass,
@@ -302,8 +320,8 @@ async def test_cookit_convert_normal_to_cookit(hass: HomeAssistant, setup, ai: F
         "data": {
             "native": "normal",
             "converted": [
-                {"title": "Cookit: sweat onions", "ingredientNames": [], "cookitCommand": CMD},
-                {"title": "Serve", "imageUrl": "", "ingredientNames": ["Onion"]},
+                flat("Cookit: sweat onions", CMD),
+                flat("Serve", ingredientNames=["Onion"]),
             ],
         }
     }
@@ -315,8 +333,8 @@ async def test_cookit_convert_normal_to_cookit(hass: HomeAssistant, setup, ai: F
     assert "160" in sent["instructions"] and "ONE COMPONENT" in sent["instructions"]
     props = json_schema(sent["structure"])["properties"]
     assert {"native", "converted", "unsuitableForCookit"} <= set(props)
-    cmd = props["converted"]["items"]["properties"]["cookitCommand"]["properties"]
-    assert "Sweating" in cmd["program"]["enum"]
+    step = props["converted"]["items"]["properties"]
+    assert "Sweating" in step["program"]["enum"] and "Manual" in step["program"]["enum"]
 
     original = [
         {"title": "Chop onions", "imageUrl": None, "ingredientNames": [], "cookitCommand": None},
@@ -324,7 +342,7 @@ async def test_cookit_convert_normal_to_cookit(hass: HomeAssistant, setup, ai: F
     ]
     assert res["normal_steps"] == original
     assert res["cookit_steps"][0]["cookitCommand"] == CMD
-    # A missing cookitCommand means a manual step.
+    # Program Manual means a manual step.
     assert res["cookit_steps"][1] == {
         "title": "Serve", "imageUrl": None, "ingredientNames": ["Onion"], "cookitCommand": None,
     }
@@ -340,7 +358,7 @@ async def test_cookit_convert_normal_to_cookit(hass: HomeAssistant, setup, ai: F
 async def test_cookit_convert_keeps_existing_normal_steps(hass: HomeAssistant, setup, ai: FakeAI) -> None:
     keep = [{"title": "Old", "imageUrl": None, "ingredientNames": []}]
     await seed_steps(hass, normal_steps=keep)
-    ai.reply = {"data": {"native": "normal", "converted": [{"title": "C", "cookitCommand": None}]}}
+    ai.reply = {"data": {"native": "normal", "converted": [flat("C")]}}
     res = await call(hass, "cookit_convert", {"recipe_id": ID_A})
     assert res["normal_steps"] == keep
     # Not written again: the recipe already has them.
@@ -350,8 +368,8 @@ async def test_cookit_convert_keeps_existing_normal_steps(hass: HomeAssistant, s
 async def test_cookit_convert_native_cookit_and_unsuitable(hass: HomeAssistant, setup, ai: FakeAI) -> None:
     await seed_steps(hass)
     ai.reply = [
-        {"data": {"native": "cookit", "converted": [{"title": "Pan fry", "cookitCommand": None}]}},
-        {"data": {"structuredCookitSteps": [{"title": "Cookit: x", "cookitCommand": CMD}]}},
+        {"data": {"native": "cookit", "converted": [flat("Pan fry")]}},
+        {"data": {"structuredCookitSteps": [flat("Cookit: x", CMD)]}},
     ]
     res = await call(hass, "cookit_convert", {"recipe_id": ID_A})
     assert res["normal_steps"][0]["title"] == "Pan fry"
@@ -366,7 +384,7 @@ async def test_cookit_convert_native_cookit_and_unsuitable(hass: HomeAssistant, 
             "native": "normal",
             "unsuitableForCookit": True,
             "unsuitableReason": "Needs oven baking",
-            "converted": [{"title": "Bake", "cookitCommand": None}],
+            "converted": [flat("Bake")],
         }
     }
     res = await call(hass, "cookit_convert", {"recipe_id": ID_A})
@@ -377,10 +395,23 @@ async def test_cookit_convert_native_cookit_and_unsuitable(hass: HomeAssistant, 
 async def test_cookit_convert_rejects_hot_commands(hass: HomeAssistant, setup, ai: FakeAI) -> None:
     await seed_steps(hass)
     hot = {**CMD, "targetTemperatureC": 200}
-    ai.reply = {"data": {"native": "normal", "converted": [{"title": "x", "cookitCommand": hot}]}}
+    ai.reply = {"data": {"native": "normal", "converted": [flat("x", hot)]}}
     with pytest.raises(HomeAssistantError, match="160"):
         await call(hass, "cookit_convert", {"recipe_id": ID_A})
     assert (await call(hass, "doc_get", {"path": f"patches/{ID_A}"}))["exists"] is False
+
+
+async def test_cookit_convert_drops_unset_values(hass: HomeAssistant, setup, ai: FakeAI) -> None:
+    await seed_steps(hass)
+    step = flat("Blend", {"program": "Pureeing", "speedLevel": 8, "durationSec": 30, "tool": "Knife"})
+    ai.reply = {"data": {"native": "normal", "unsuitableForCookit": False, "unsuitableReason": "",
+                         "converted": [step]}}
+    res = await call(hass, "cookit_convert", {"recipe_id": ID_A})
+    # An empty userInstruction falls back to the title, so the step stays a Cookit step.
+    assert res["cookit_steps"][0]["cookitCommand"] == {
+        "program": "Pureeing", "userInstruction": "Blend", "speedLevel": 8, "durationSec": 30, "tool": "Knife",
+    }
+    assert res["cookit_unsuitable_reason"] is None
 
 
 async def test_cookit_convert_unknown_or_stepless(hass: HomeAssistant, setup, ai: FakeAI) -> None:

@@ -10,5 +10,5 @@
   "issue_tracker": "https://github.com/marionebl/ha-preperoni/issues",
   "dependencies": ["frontend", "http", "panel_custom"],
   "requirements": [],
-  "version": "0.3.1"
+  "version": "0.3.2"
 }
