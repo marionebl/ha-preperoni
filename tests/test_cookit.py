@@ -61,6 +61,8 @@ async def test_unpublish(
     assert await publish(hass, unpublish=True) == {}
     assert aioclient_mock.mock_calls[-1][0] == "DELETE"
     assert aioclient_mock.mock_calls[-1][3]["X-Cookit-Control"] == "1"
+    # The add-on rejects a control DELETE without a JSON content type.
+    assert aioclient_mock.mock_calls[-1][3]["Content-Type"] == "application/json"
     recipe_view = (await call(hass, "get_recipe", {"recipe_id": "r1"}))["recipe"]
     assert not recipe_view.get("cookit_ugr")
 
@@ -84,6 +86,7 @@ async def test_unknown_recipe(hass: HomeAssistant, setup: Any) -> None:
         (401, "not connected"),
         (403, "control is off"),
         (429, "rate limit"),
+        (503, "not connected"),
         (500, "HTTP 500"),
     ],
 )

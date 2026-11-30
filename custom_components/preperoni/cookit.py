@@ -15,12 +15,14 @@ from .const import COOKIT_ADDON_URL
 from .runtime import Runtime
 
 TIMEOUT = aiohttp.ClientTimeout(total=30)
-# The add-on only accepts control calls that carry this header.
-HEADERS = {"X-Cookit-Control": "1"}
+# The add-on accepts control calls only with both headers, DELETE included.
+HEADERS = {"X-Cookit-Control": "1", "Content-Type": "application/json"}
 ERRORS = {
     401: "The Cookit add-on is not connected. Log in to Cookit in the add-on first.",
     403: "Cookit control is off. Turn it on in the add-on options.",
     429: "The Cookit add-on hit its rate limit. Try again in a few minutes.",
+    # Write routes answer 503 without a Home Connect login.
+    503: "The Cookit add-on is not connected. Log in to Cookit in the add-on first.",
 }
 
 
