@@ -32,6 +32,7 @@ tombstones so a client can sync with `changes`. The `images` collection is not s
 | `download_photos` | none | starts a background download to `/config/www/preperoni/img/` |
 | `prep_guide` | `week` (e.g. `2026-49`) | the guide `{phases, recipeIds, sig, createdAt}`, also written to `guides/<week>` |
 | `cookit_convert` | `recipe_id` | `{cookit_steps, normal_steps, cookit_native, cookit_unsuitable, cookit_unsuitable_reason}`, also merged into `patches/<recipe_id>` |
+| `publish_cookit` | `recipe_id`, `unpublish=false` | `{sourceId, deeplink}` (`{}` when unpublishing); uploads through the Cookit add-on and stores `cookit_ugr` in `patches/<recipe_id>`; an already published recipe is returned without a new upload |
 | `parse_photo` | `kind` (`recipe`, `fridge`, `inventory`), `images` (1 to 4 base64 JPEG strings, 4 MB each) | recipe fields, `{items: [{de, en}]}` or `{items: [{name, q, u, note, days, leftover}]}`; writes nothing |
 
 Recipe views are computed from `chunks/<n>` (`recipes` list), `patches/<recipe_id>`

@@ -13,6 +13,7 @@ from homeassistant.helpers.typing import ConfigType
 
 from . import ai
 from .const import DOMAIN
+from .cookit import publish_cookit
 from .importer import import_url
 from .runtime import PreperoniConfigEntry, Runtime
 from .store import check_collection
@@ -89,6 +90,12 @@ SERVICES: dict[str, tuple[vol.Schema, SupportsResponse]] = {
     # LLM services (ai_task), see ai.py
     "prep_guide": (vol.Schema({vol.Required("week"): cv.string}), SupportsResponse.OPTIONAL),
     "cookit_convert": (vol.Schema({vol.Required("recipe_id"): cv.string}), SupportsResponse.OPTIONAL),
+    "publish_cookit": (
+        vol.Schema(
+            {vol.Required("recipe_id"): cv.string, vol.Optional("unpublish", default=False): cv.boolean}
+        ),
+        SupportsResponse.OPTIONAL,
+    ),
     "parse_photo": (
         vol.Schema(
             {
@@ -135,6 +142,8 @@ async def _handle(call: ServiceCall) -> ServiceResponse:
             return await ai.prep_guide(rt, d["week"])
         case "cookit_convert":
             return await ai.cookit_convert(rt, d["recipe_id"])
+        case "publish_cookit":
+            return await publish_cookit(rt, d["recipe_id"], d["unpublish"])
         case "parse_photo":
             return await ai.parse_photo(call.hass, d["kind"], d["images"])
     if call.service == "doc_set":

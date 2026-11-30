@@ -43,6 +43,10 @@ prep_guide:
 cookit_convert:
   fields:
     recipe_id: {required: true, selector: {text: }}
+publish_cookit:
+  fields:
+    recipe_id: {required: true, selector: {text: }}
+    unpublish: {selector: {boolean: }}
 parse_photo:
   fields:
     kind: {required: true, selector: {select: {options: [recipe, fridge, inventory]}}}

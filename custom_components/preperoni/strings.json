@@ -31,6 +31,20 @@
         }
       }
     },
+    "publish_cookit": {
+      "name": "Publish to Cookit",
+      "description": "Sends a recipe to Bosch Cookit through the Cookit add-on and stores the result in patches/<recipe_id> as cookit_ugr. A recipe that is already published is returned as it is.",
+      "fields": {
+        "recipe_id": {
+          "name": "Recipe",
+          "description": "Id of the recipe to publish."
+        },
+        "unpublish": {
+          "name": "Unpublish",
+          "description": "Delete the upload from Cookit instead and clear cookit_ugr."
+        }
+      }
+    },
     "parse_photo": {
       "name": "Parse photo",
       "description": "Reads a recipe, the fridge or the inventory from up to 4 photos with ai_task. Returns the result and stores nothing.",
