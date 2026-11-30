@@ -15,6 +15,7 @@ globalThis.document = { createElement: () => frame };
 await import("../../custom_components/preperoni/frontend/preperoni-panel.js");
 
 function make(auth) {
+  listeners.length = 0;
   const el = new registered[1]();
   el.attachShadow = () => ({ appendChild() {} });
   el.panel = { config: { app_url: APP + "/" } };
