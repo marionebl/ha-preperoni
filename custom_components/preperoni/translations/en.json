@@ -1,6 +1,29 @@
 {
   "config": {
-    "step": {"user": {"title": "Preperoni", "description": "Set up the Preperoni recipe store."}},
-    "abort": {"single_instance_allowed": "Preperoni is already set up."}
+    "step": {
+      "user": {
+        "title": "Preperoni",
+        "description": "Set up the Preperoni recipe store."
+      }
+    },
+    "abort": {
+      "single_instance_allowed": "Preperoni is already set up."
+    }
+  },
+  "services": {
+    "import_url": {
+      "name": "Import recipe from URL",
+      "description": "Reads a recipe page, a Cookit link or (when the page has no recipe data) asks the AI task, and stores the recipe.",
+      "fields": {
+        "url": {
+          "name": "URL",
+          "description": "Recipe page address."
+        },
+        "dry_run": {
+          "name": "Dry run",
+          "description": "Return the recipe without saving it."
+        }
+      }
+    }
   }
 }

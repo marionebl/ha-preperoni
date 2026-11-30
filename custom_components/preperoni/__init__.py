@@ -12,6 +12,7 @@ from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.typing import ConfigType
 
 from .const import DOMAIN
+from .importer import import_url
 from .runtime import PreperoniConfigEntry, Runtime
 from .store import check_collection
 
@@ -75,6 +76,15 @@ SERVICES: dict[str, tuple[vol.Schema, SupportsResponse]] = {
     ),
     "get_recipe": (vol.Schema({vol.Required("recipe_id"): cv.string}), SupportsResponse.ONLY),
     "download_photos": (vol.Schema({}), SupportsResponse.OPTIONAL),
+    "import_url": (
+        vol.Schema(
+            {
+                vol.Required("url"): vol.All(cv.string, vol.Match(r"(?i)^https?://\S+$")),
+                vol.Optional("dry_run", default=False): cv.boolean,
+            }
+        ),
+        SupportsResponse.ONLY,
+    ),
 }
 
 
@@ -104,6 +114,8 @@ async def _handle(call: ServiceCall) -> ServiceResponse:
             return {"recipe": rt.get_recipe(d["recipe_id"])}
         case "download_photos":
             return rt.start_photos()
+        case "import_url":
+            return await import_url(rt, d["url"], d["dry_run"])
     if call.service == "doc_set":
         rev = store.set(d["path"], d["data"])
     elif call.service == "doc_set_many":

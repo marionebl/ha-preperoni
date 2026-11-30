@@ -28,12 +28,24 @@ tombstones so a client can sync with `changes`. The `images` collection is not s
 | `changes` | `since_rev`, `limit_bytes=500000` | `{rev, changes: [{path, data or null, rev}], more}` |
 | `search` | `query`, `tags?`, `limit=20` | `{recipes: [{id, title, servings, ingredients}]}` |
 | `get_recipe` | `recipe_id` | `{recipe}` (adds `photo` when downloaded) |
+| `import_url` | `url`, `dry_run=false` | `{recipe, existing}` (see below) |
 | `download_photos` | none | starts a background download to `/config/www/preperoni/img/` |
 
 Recipe views are computed from `chunks/<n>` (`recipes` list), `patches/<recipe_id>`
 (merged over the recipe; a patch with a title and no chunk recipe is a new recipe) and
 `state/overlay` (`liked`, `removed`, `servings`, `prefs.portions`). Plans come from
 `plans/<year>-<week>`; today's choice from `state/today`.
+
+## Recipe import
+
+`import_url` returns the existing recipe (`existing: true`, nothing written) when the
+normalised URL is already known. Otherwise it builds a recipe and, unless `dry_run`,
+stores it as `patches/<id>`. Order of sources:
+
+1. Cookit links (`home-connect.recipes`): the page gives the source id, the Cookit add-on
+   (`http://local-cookit:8099/api/recipes/<id>`) gives the recipe. It must be connected.
+2. schema.org JSON-LD `Recipe` on the page (also inside `@graph`).
+3. Otherwise `ai_task.generate_data` on `ai_task.home_claude_ai_task` reads the page text.
 
 ## Entities
 

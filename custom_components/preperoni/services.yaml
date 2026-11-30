@@ -33,3 +33,7 @@ get_recipe:
   fields:
     recipe_id: {required: true, selector: {text: }}
 download_photos:
+import_url:
+  fields:
+    url: {required: true, example: "https://example.com/recipe", selector: {text: }}
+    dry_run: {selector: {boolean: }}

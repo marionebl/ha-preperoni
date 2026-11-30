@@ -1,0 +1,299 @@
+{
+ "locale": "en",
+ "recipe": {
+  "id": "5669df85-2c69-4de7-8983-85e207e61a5d",
+  "title": "Pulled pork",
+  "previewImage": "https://media3.bsh-group.com/Recipes/400x400/19163077_BR_DE_00293_Pulled%20Pork%20Buns%20mit%20BBQ_Sauce_quer_Cookit.jpg",
+  "keywords": [
+   "meat",
+   "pork",
+   "glutenfree",
+   "lactosefree",
+   "party",
+   "autumn",
+   "summer",
+   "winter",
+   "cookitrecipe",
+   "preparationTimeMax15",
+   "activeTimeMax15V2",
+   "activeTimeMax30V2",
+   "activeTimeMax45V2",
+   "medium",
+   "portion6",
+   "highprotein",
+   "lowcarb",
+   "knife",
+   "stirrer",
+   "auto_migrate_script",
+   "de_launch_recipes",
+   "scaled",
+   "portion4",
+   "portion5",
+   "installed"
+  ],
+  "productTypes": [
+   "CookProcessor"
+  ],
+  "start": "2022-09-23T00:00:00.000Z",
+  "end": "4707-11-29T00:00:00.000Z",
+  "author": {
+   "type": "BSH"
+  },
+  "collectionIds": [],
+  "aggregateRating": {
+   "count": 7,
+   "average": 4.857142857142857
+  },
+  "variantIds": [
+   "2be7b539-d52c-48ff-8e36-f0d58c8eed56",
+   "ac85936f-5a05-49e7-bb04-1e501d705ed8",
+   "4d7e85ca-0e02-469b-bd87-e9c6ab030c43"
+  ],
+  "type": "Cookit Recipe",
+  "installationState": "INSTALLED",
+  "installationRetryLimitReached": false
+ },
+ "variants": [
+  {
+   "id": "2be7b539-d52c-48ff-8e36-f0d58c8eed56",
+   "summary": "To let the pulled pork absorb the flavor of the spices, the meat is marinated overnight. To do this, rub the pork neck pieces with curry powder, coarse salt and brown sugar, wrap in cling film and leave to marinate overnight in the fridge.\nThis dish contains alcohol. You can find an alcohol-free version in the tip.",
+   "basics": {
+    "servings": "6 portions",
+    "preparationTime": 780,
+    "totalTime": 59100,
+    "numberOfServings": 6,
+    "complexity": "medium",
+    "servingDetails": {
+     "amount": 6,
+     "unit": "portions"
+    }
+   },
+   "tip": "As an additional highlight, we recommend a homemade BBQ sauce. You can find a suitable recipe in our recipe collection.\nThe pork also tastes great in a burger bun as a pulled pork burger.\nYou can simply replace the white wine with light or red grape juice for a non-alcoholic version.",
+   "accessories": [
+    "grill tongs",
+    "kitchen towel"
+   ],
+   "ingredientLists": [
+    {
+     "name": "Ingredients",
+     "ingredients": [
+      {
+       "amount": "4",
+       "description": "pork neck (approx. 250 g each)",
+       "imageUrl": "https://media3.bsh-group.com/Images/47x47/20502252_Default.png",
+       "unit": "piece",
+       "ingredientId": "730",
+       "displayText": "4 pieces; pork neck (approx. 250 g each)",
+       "availability": "unavailable"
+      },
+      {
+       "amount": "1",
+       "description": "curry powder",
+       "imageUrl": "https://media3.bsh-group.com/Images/47x47/20054837_curry_powder.png",
+       "unit": "teaspoon",
+       "ingredientId": "414",
+       "displayText": "1 tsp; curry powder",
+       "availability": "usuallyAvailable"
+      },
+      {
+       "amount": "1",
+       "description": "coarse salt",
+       "imageUrl": "https://media3.bsh-group.com/Images/47x47/20502252_Default.png",
+       "unit": "tablespoon",
+       "ingredientId": "442",
+       "displayText": "1 tbsp; coarse salt",
+       "availability": "unavailable"
+      }
+     ]
+    },
+    {
+     "name": "In addition",
+     "ingredients": [
+      {
+       "amount": "",
+       "description": "clingfilm",
+       "imageUrl": "https://media3.bsh-group.com/Images/{{size}}/20502252_Default.png",
+       "unit": "none",
+       "displayText": "; clingfilm",
+       "availability": "unavailable"
+      },
+      {
+       "amount": "",
+       "description": "fresh oregano, to garnish",
+       "imageUrl": "https://media3.bsh-group.com/Images/47x47/22138884_fresh_oregano.png",
+       "unit": "none",
+       "ingredientId": "1894",
+       "displayText": "; fresh oregano, to garnish",
+       "availability": "unavailable"
+      },
+      {
+       "amount": "",
+       "description": "Barbecue sauce, to serve",
+       "imageUrl": "https://media3.bsh-group.com/Images/47x47/22138881_barbecue_sauce.png",
+       "unit": "none",
+       "ingredientId": "1474",
+       "displayText": "; Barbecue sauce, to serve",
+       "availability": "unavailable"
+      }
+     ]
+    }
+   ],
+   "steps": [
+    {
+     "settings": [
+      {
+       "commandString": {
+        "commandDescriptionV1": {
+         "program": {
+          "featureKey": "ConsumerProducts.CookProcessor.Program.BuildingBlock.ToolChange",
+          "options": [
+           {
+            "featureKey": "ConsumerProducts.CookProcessor.Option.BuildingBlock.NeededTool",
+            "value": "ConsumerProducts.CookProcessor.EnumType.BuildingBlock.NeededTool.Knife"
+           },
+           {
+            "featureKey": "ConsumerProducts.CookProcessor.Option.BuildingBlock.Action",
+            "value": "ConsumerProducts.CookProcessor.EnumType.BuildingBlock.Action.Add"
+           },
+           {
+            "featureKey": "ConsumerProducts.CookProcessor.Option.BuildingBlock.UserInstruction",
+            "value": {
+             "format": "Insert the universal knife."
+            }
+           },
+           {
+            "featureKey": "ConsumerProducts.CookProcessor.Option.BuildingBlock.HintText1",
+            "value": {
+             "format": "Place the universal knife on the tool holder and press down until it noticeably engages."
+            }
+           }
+          ]
+         }
+        }
+       },
+       "targetApplianceType": "CookProcessor"
+      }
+     ],
+     "title": "",
+     "icon": "",
+     "description": "Insert the universal knife.",
+     "ingredients": []
+    },
+    {
+     "settings": [
+      {
+       "commandString": {
+        "commandDescriptionV1": {
+         "program": {
+          "featureKey": "ConsumerProducts.CookProcessor.Program.BuildingBlock.FreetextInstruction",
+          "options": [
+           {
+            "featureKey": "ConsumerProducts.CookProcessor.Option.BuildingBlock.StepPicture",
+            "value": "ingredient_shallots"
+           },
+           {
+            "featureKey": "ConsumerProducts.CookProcessor.Option.BuildingBlock.UserInstruction",
+            "value": {
+             "format": "Add to the pot"
+            }
+           }
+          ]
+         }
+        }
+       },
+       "targetApplianceType": "CookProcessor"
+      }
+     ],
+     "title": "",
+     "icon": "",
+     "description": "Add to the pot",
+     "ingredients": [
+      {
+       "amount": "2",
+       "description": "garlic cloves, peeled",
+       "imageUrl": "https://media3.bsh-group.com/Images/{{size}}/20502252_Default.png",
+       "unit": "piece",
+       "ingredientId": "1583",
+       "displayText": "2; garlic cloves, peeled"
+      },
+      {
+       "amount": "1",
+       "description": "shallot, peeled, halved",
+       "imageUrl": "https://media3.bsh-group.com/Images/{{size}}/20502252_Default.png",
+       "unit": "piece",
+       "ingredientId": "1587",
+       "displayText": "1; shallot, peeled, halved"
+      },
+      {
+       "amount": "1",
+       "description": "ginger, thumb-sized, peeled",
+       "imageUrl": "https://media3.bsh-group.com/Images/{{size}}/20502252_Default.png",
+       "unit": "piece",
+       "ingredientId": "1621",
+       "displayText": "1 piece; ginger, thumb-sized, peeled"
+      }
+     ]
+    },
+    {
+     "settings": [
+      {
+       "commandString": {
+        "commandDescriptionV1": {
+         "program": {
+          "featureKey": "ConsumerProducts.CookProcessor.Program.BuildingBlock.ManualCookingParameter",
+          "options": [
+           {
+            "featureKey": "ConsumerProducts.CookProcessor.Option.BuildingBlock.Duration",
+            "value": 10
+           },
+           {
+            "featureKey": "ConsumerProducts.CookProcessor.Option.BuildingBlock.TargetTemperature",
+            "value": 0
+           },
+           {
+            "featureKey": "ConsumerProducts.CookProcessor.Option.BuildingBlock.NeededLidState",
+            "value": "ConsumerProducts.CookProcessor.EnumType.BuildingBlock.NeededLidState.Closed"
+           },
+           {
+            "featureKey": "ConsumerProducts.CookProcessor.Option.BuildingBlock.NeededMeasuringCupState",
+            "value": "ConsumerProducts.CookProcessor.EnumType.BuildingBlock.NeededMeasuringCupState.Inserted"
+           },
+           {
+            "featureKey": "ConsumerProducts.CookProcessor.Option.BuildingBlock.PresentedStirrerSpeed",
+            "value": "ConsumerProducts.CookProcessor.EnumType.BuildingBlock.SpeedLevel.Level140"
+           },
+           {
+            "featureKey": "ConsumerProducts.CookProcessor.Option.BuildingBlock.NeededTool",
+            "value": "ConsumerProducts.CookProcessor.EnumType.BuildingBlock.NeededTool.Knife"
+           },
+           {
+            "featureKey": "ConsumerProducts.CookProcessor.Option.BuildingBlock.ExitCriteria",
+            "value": "ConsumerProducts.CookProcessor.EnumType.BuildingBlock.ExitCriteria.TimeExpired"
+           },
+           {
+            "featureKey": "ConsumerProducts.CookProcessor.Option.BuildingBlock.UserInstruction",
+            "value": {
+             "format": "Close the lid, insert the measuring cup and chop the ingredients."
+            }
+           }
+          ]
+         }
+        }
+       },
+       "targetApplianceType": "CookProcessor"
+      }
+     ],
+     "title": "",
+     "icon": "",
+     "description": "Close the lid, insert the measuring cup and chop the ingredients.",
+     "ingredients": []
+    }
+   ],
+   "installable": true,
+   "testingState": "tested",
+   "type": "Cookit Recipe"
+  }
+ ],
+ "lastModified": 1773243471,
+ "creationDate": "2022-07-21T13:20:16.000Z"
+}
