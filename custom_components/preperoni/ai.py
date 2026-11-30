@@ -176,7 +176,8 @@ def prep_sig(
     on = prefs.get("cookitPrep") is not False if cookit_on is None else cookit_on
     cookit = 1 if on else 0
     parts = [household(prefs), cookit, *[servings.get(i) or "" for i in ids]]
-    return "|".join(str(p) for p in parts)
+    # The page builds the same key with JS String(), which prints 3.0 as "3".
+    return "|".join(str(int(p)) if isinstance(p, float) and p.is_integer() else str(p) for p in parts)
 
 
 def _ingredient_line(ing: dict[str, Any], raw: str | None) -> str:

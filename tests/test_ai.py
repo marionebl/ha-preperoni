@@ -474,3 +474,10 @@ async def test_parse_photo_validates_images(
     with pytest.raises((vol.Invalid, ServiceValidationError), match=message):
         await call(hass, "parse_photo", data)
     assert ai.calls == [] and tmp_files(tmp_path) == []
+
+
+def test_prep_sig_writes_whole_floats_like_javascript():
+    # The page builds the same key with JS String(), which prints 3.0 as "3".
+    from custom_components.preperoni.ai import prep_sig
+
+    assert prep_sig({"portions": 4.0}, {"a": 3.0, "b": 2.5}, ["a", "b"]) == "4|1|3|2.5"
