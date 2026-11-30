@@ -15,6 +15,7 @@ from homeassistant.core import HomeAssistant, ServiceCall, SupportsResponse
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import llm, selector
 
+from custom_components.preperoni import ai as ai_mod
 from custom_components.preperoni.const import AI_TASK_ENTITY
 
 from .conftest import call, put, recipe
@@ -41,9 +42,10 @@ class FakeAI:
             rel = att["media_content_id"].removeprefix(URI)
             seen.append((self.media_dir / rel).read_bytes())
         self.files_seen.append(seen)
-        if isinstance(self.reply, Exception):
-            raise self.reply
-        return self.reply
+        reply = self.reply.pop(0) if isinstance(self.reply, list) else self.reply
+        if isinstance(reply, Exception):
+            raise reply
+        return reply
 
 
 @pytest.fixture
@@ -113,6 +115,27 @@ PHASES = {
         }
     ]
 }
+
+
+def optional_count(schema: Any) -> int:
+    """Optional properties in a JSON schema, counted the way the Anthropic API counts them."""
+    if isinstance(schema, list):
+        return sum(optional_count(s) for s in schema)
+    if not isinstance(schema, dict):
+        return 0
+    props = schema.get("properties") or {}
+    own = len(set(props) - set(schema.get("required") or []))
+    return own + sum(optional_count(v) for k, v in schema.items() if k != "required")
+
+
+@pytest.mark.parametrize(
+    "name",
+    ["PREP_STRUCTURE", "COOKIT_STRUCTURE", "COOKIT_TEXT_STRUCTURE", "PHOTO_RECIPE_STRUCTURE",
+     "FRIDGE_STRUCTURE", "INVENTORY_STRUCTURE"],
+)
+def test_structures_stay_under_the_anthropic_optional_limit(name: str) -> None:
+    # The API rejects schemas with more than 24 optional parameters.
+    assert optional_count(json_schema(getattr(ai_mod, name))) <= 24
 
 
 async def seed_week(hass: HomeAssistant, prefs: dict[str, Any] | None = None) -> None:
@@ -291,7 +314,7 @@ async def test_cookit_convert_normal_to_cookit(hass: HomeAssistant, setup, ai: F
     assert "Curry" in sent["instructions"] and "Chop onions" in sent["instructions"]
     assert "160" in sent["instructions"] and "ONE COMPONENT" in sent["instructions"]
     props = json_schema(sent["structure"])["properties"]
-    assert {"native", "converted", "structuredCookitSteps", "unsuitableForCookit"} <= set(props)
+    assert {"native", "converted", "unsuitableForCookit"} <= set(props)
     cmd = props["converted"]["items"]["properties"]["cookitCommand"]["properties"]
     assert "Sweating" in cmd["program"]["enum"]
 
@@ -326,16 +349,17 @@ async def test_cookit_convert_keeps_existing_normal_steps(hass: HomeAssistant, s
 
 async def test_cookit_convert_native_cookit_and_unsuitable(hass: HomeAssistant, setup, ai: FakeAI) -> None:
     await seed_steps(hass)
-    ai.reply = {
-        "data": {
-            "native": "cookit",
-            "converted": [{"title": "Pan fry", "cookitCommand": None}],
-            "structuredCookitSteps": [{"title": "Cookit: x", "cookitCommand": CMD}],
-        }
-    }
+    ai.reply = [
+        {"data": {"native": "cookit", "converted": [{"title": "Pan fry", "cookitCommand": None}]}},
+        {"data": {"structuredCookitSteps": [{"title": "Cookit: x", "cookitCommand": CMD}]}},
+    ]
     res = await call(hass, "cookit_convert", {"recipe_id": ID_A})
     assert res["normal_steps"][0]["title"] == "Pan fry"
     assert res["cookit_steps"][0]["cookitCommand"] == CMD
+    # Text-only Cookit steps get a second call that only structures them.
+    assert len(ai.calls) == 2
+    assert "COOKIT-NATIVE-TEXT" in ai.calls[1]["instructions"]
+    assert set(json_schema(ai.calls[1]["structure"])["properties"]) == {"structuredCookitSteps"}
 
     ai.reply = {
         "data": {
