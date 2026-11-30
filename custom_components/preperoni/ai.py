@@ -343,8 +343,14 @@ COOKIT_STRUCTURE = {
     "unsuitableForCookit": _bool(),
     "unsuitableReason": _text(),
     "converted": _objects(COOKIT_STEP, required=True),
-    "structuredCookitSteps": _objects(COOKIT_STEP),
 }
+
+# A second call: the API allows 24 optional parameters per schema, and one step list has 18.
+COOKIT_TEXT_STRUCTURE = {"structuredCookitSteps": _objects(COOKIT_STEP, required=True)}
+COOKIT_TEXT_TASK = (
+    "\n\nTASK FOR THIS CALL: the input is Cookit-native text. Apply only the COOKIT-NATIVE-TEXT "
+    "STRUCTURING rules and return structuredCookitSteps."
+)
 
 # Verbatim COOKIT_TOOL.description (cookit-converter.ts:88-113).
 COOKIT_RULES = """Classify whether the supplied recipe steps are written for a Bosch Cookit kitchen machine or for normal stovetop/oven cooking, then return the same recipe rewritten in the OPPOSITE mode. 
@@ -379,7 +385,7 @@ FIELDS:
   * unsuitableForCookit: only when native='normal' and the core technique cannot be reproduced on the Cookit. Then `converted` MUST equal the input steps verbatim with no cookitCommand.
   * unsuitableReason: one short sentence naming the impossible technique. Required when unsuitableForCookit is true; omit otherwise.
   * converted: the same recipe rewritten in the opposite mode, as one ordered timeline. Length need not match the input.
-  * structuredCookitSteps: only when native='cookit' and the input titles encode appliance parameters in free text. One entry per input step, same order.
+  * structuredCookitSteps: only in a separate call that asks for it. One entry per input step, same order.
   * Each step has title, imageUrl (carry over verbatim, or omit), ingredientNames (carry over verbatim) and cookitCommand. Omit cookitCommand for manual / parallel-prep steps. A cookitCommand needs 'program' and 'userInstruction'. The Cookit ceiling is 160 degrees C.
 """
 
@@ -466,8 +472,12 @@ async def cookit_convert(rt: Runtime, recipe_id: str) -> dict[str, Any]:
     if native not in ("normal", "cookit"):
         raise HomeAssistantError(f"AI task returned an invalid native value: {native!r}")
     converted = clean_cookit_steps(data.get("converted"), "converted")
-    structured = data.get("structuredCookitSteps")
-    structured = clean_cookit_steps(structured, "structuredCookitSteps") if structured else None
+    structured = None
+    if native == "cookit" and not all(s.get("cookitCommand") for s in steps):
+        text = await generate(
+            rt.hass, "Preperoni Cookit structuring", prompt + COOKIT_TEXT_TASK, COOKIT_TEXT_STRUCTURE
+        )
+        structured = clean_cookit_steps(text.get("structuredCookitSteps"), "structuredCookitSteps")
     unsuitable = data.get("unsuitableForCookit") is True
     reason = data.get("unsuitableReason")
     reason = reason if unsuitable and isinstance(reason, str) and reason else None
