@@ -1,6 +1,85 @@
 {
   "config": {
-    "step": {"user": {"title": "Preperoni", "description": "Set up the Preperoni recipe store."}},
-    "abort": {"single_instance_allowed": "Preperoni is already set up."}
+    "step": {
+      "user": {
+        "title": "Preperoni",
+        "description": "Set up the Preperoni recipe store."
+      }
+    },
+    "abort": {
+      "single_instance_allowed": "Preperoni is already set up."
+    }
+  },
+  "services": {
+    "prep_guide": {
+      "name": "Prep guide",
+      "description": "Writes a batch prep guide for a week's plan to guides/<week> with ai_task, and returns it.",
+      "fields": {
+        "week": {
+          "name": "Week",
+          "description": "Week key, for example 2026-49."
+        },
+        "recipe_ids": {
+          "name": "Recipes",
+          "description": "Ids of the plan's recipes to prepare. Default: all recipes of the plan."
+        },
+        "cookit": {
+          "name": "Use Cookit",
+          "description": "Plan around the Cookit. Default: the cookitPrep preference."
+        }
+      }
+    },
+    "cookit_convert": {
+      "name": "Convert to Cookit",
+      "description": "Rewrites a recipe's steps for or from the Bosch Cookit with ai_task and stores the result in patches/<recipe_id>.",
+      "fields": {
+        "recipe_id": {
+          "name": "Recipe",
+          "description": "Id of the recipe to convert."
+        }
+      }
+    },
+    "publish_cookit": {
+      "name": "Publish to Cookit",
+      "description": "Sends a recipe to Bosch Cookit through the Cookit add-on and stores the result in patches/<recipe_id> as cookit_ugr. A recipe that is already published is returned as it is.",
+      "fields": {
+        "recipe_id": {
+          "name": "Recipe",
+          "description": "Id of the recipe to publish."
+        },
+        "unpublish": {
+          "name": "Unpublish",
+          "description": "Delete the upload from Cookit instead and clear cookit_ugr."
+        }
+      }
+    },
+    "parse_photo": {
+      "name": "Parse photo",
+      "description": "Reads a recipe, the fridge or the inventory from up to 4 photos with ai_task. Returns the result and stores nothing.",
+      "fields": {
+        "kind": {
+          "name": "Kind",
+          "description": "recipe, fridge or inventory."
+        },
+        "images": {
+          "name": "Images",
+          "description": "1 to 4 base64 JPEG strings, 4 MB each at most."
+        }
+      }
+    },
+    "import_url": {
+      "name": "Import recipe from URL",
+      "description": "Reads a recipe page, a Cookit link or (when the page has no recipe data) asks the AI task, and stores the recipe.",
+      "fields": {
+        "url": {
+          "name": "URL",
+          "description": "Recipe page address."
+        },
+        "dry_run": {
+          "name": "Dry run",
+          "description": "Return the recipe without saving it."
+        }
+      }
+    }
   }
 }

@@ -33,3 +33,27 @@ get_recipe:
   fields:
     recipe_id: {required: true, selector: {text: }}
 download_photos:
+import_url:
+  fields:
+    url: {required: true, example: "https://example.com/recipe", selector: {text: }}
+    dry_run: {selector: {boolean: }}
+save_source_photos:
+  fields:
+    recipe_id: {required: true, selector: {text: }}
+    images: {required: true, selector: {object: }}
+prep_guide:
+  fields:
+    week: {required: true, example: "2026-49", selector: {text: }}
+    recipe_ids: {selector: {object: }}
+    cookit: {selector: {boolean: }}
+cookit_convert:
+  fields:
+    recipe_id: {required: true, selector: {text: }}
+publish_cookit:
+  fields:
+    recipe_id: {required: true, selector: {text: }}
+    unpublish: {selector: {boolean: }}
+parse_photo:
+  fields:
+    kind: {required: true, selector: {select: {options: [recipe, fridge, inventory]}}}
+    images: {required: true, selector: {object: }}
