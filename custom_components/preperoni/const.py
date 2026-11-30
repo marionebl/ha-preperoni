@@ -18,3 +18,7 @@ COOKIT_ADDON_URL = "http://local-cookit:8099"
 COOKIT_HOST = "home-connect.recipes"
 # Every LLM call goes through ai_task.generate_data on this entity.
 AI_TASK_ENTITY = "ai_task.home_claude_ai_task"
+# Sidebar panel: the web app in an iframe, signed in via the HA frontend token.
+APP_URL = "https://preperoni-gamma.vercel.app"
+PANEL_PATH = "meal-plan"
+PANEL_MODULE_URL = "/preperoni_panel/preperoni-panel.js"

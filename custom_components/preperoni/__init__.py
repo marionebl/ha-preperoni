@@ -6,18 +6,24 @@ from typing import Any
 
 import voluptuous as vol
 
+from pathlib import Path
+
+from homeassistant.components import frontend, panel_custom
+from homeassistant.components.http import StaticPathConfig
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant, ServiceCall, ServiceResponse, SupportsResponse
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.typing import ConfigType
 
 from . import ai
-from .const import DOMAIN
+from .const import APP_URL, DOMAIN, PANEL_MODULE_URL, PANEL_PATH
 from .cookit import publish_cookit
 from .importer import import_url, kick_jobs
 from .runtime import SAFE_ID, PreperoniConfigEntry, Runtime
 from .store import check_collection
 
+STATIC_KEY = f"{DOMAIN}_static_registered"
+FRONTEND_JS = Path(__file__).parent / "frontend" / "preperoni-panel.js"
 PLATFORMS = [Platform.SENSOR, Platform.IMAGE]
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
@@ -195,6 +201,23 @@ async def async_setup_entry(hass: HomeAssistant, entry: PreperoniConfigEntry) ->
     entry.runtime_data = rt
     kick_jobs(rt)  # jobs left pending by a restart
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+    # Static paths cannot be removed; register once per run, not per reload.
+    if not hass.data.get(STATIC_KEY):
+        hass.data[STATIC_KEY] = True
+        await hass.http.async_register_static_paths(
+            [StaticPathConfig(PANEL_MODULE_URL, str(FRONTEND_JS), cache_headers=False)]
+        )
+    await panel_custom.async_register_panel(
+        hass,
+        frontend_url_path=PANEL_PATH,
+        webcomponent_name="preperoni-panel",
+        sidebar_title="Meal plan",
+        sidebar_icon="mdi:silverware-fork-knife",
+        module_url=PANEL_MODULE_URL,
+        embed_iframe=False,
+        require_admin=False,
+        config={"app_url": APP_URL},
+    )
     return True
 
 
@@ -202,5 +225,6 @@ async def async_unload_entry(hass: HomeAssistant, entry: PreperoniConfigEntry) -
     """Flush pending writes and unload."""
     ok = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
     if ok:
+        frontend.async_remove_panel(hass, PANEL_PATH)
         await entry.runtime_data.store.async_flush()
     return ok
