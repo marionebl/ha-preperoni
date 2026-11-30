@@ -29,11 +29,23 @@ tombstones so a client can sync with `changes`. The `images` collection is not s
 | `search` | `query`, `tags?`, `limit=20` | `{recipes: [{id, title, servings, ingredients}]}` |
 | `get_recipe` | `recipe_id` | `{recipe}` (adds `photo` when downloaded) |
 | `download_photos` | none | starts a background download to `/config/www/preperoni/img/` |
+| `prep_guide` | `week` (e.g. `2026-49`) | the guide `{phases, recipeIds, sig, createdAt}`, also written to `guides/<week>` |
+| `cookit_convert` | `recipe_id` | `{cookit_steps, normal_steps, cookit_native, cookit_unsuitable, cookit_unsuitable_reason}`, also merged into `patches/<recipe_id>` |
+| `parse_photo` | `kind` (`recipe`, `fridge`, `inventory`), `images` (1 to 4 base64 JPEG strings, 4 MB each) | recipe fields, `{items: [{de, en}]}` or `{items: [{name, q, u, note, days, leftover}]}`; writes nothing |
 
 Recipe views are computed from `chunks/<n>` (`recipes` list), `patches/<recipe_id>`
 (merged over the recipe; a patch with a title and no chunk recipe is a new recipe) and
 `state/overlay` (`liked`, `removed`, `servings`, `prefs.portions`). Plans come from
 `plans/<year>-<week>`; today's choice from `state/today`.
+
+### LLM services
+
+`prep_guide`, `cookit_convert` and `parse_photo` call `ai_task.generate_data` on
+`ai_task.home_claude_ai_task` (Anthropic integration). They fail with an error when that
+entity is missing or the call fails. `parse_photo` saves the images briefly to
+`<media>/preperoni/tmp/` (the `local` media dir, else `/config/media`), passes them as
+`media-source://` attachments and deletes them afterwards. `prep_guide` uses
+`state/overlay` `prefs.portions` and `prefs.cookitPrep` (default on).
 
 ## Entities
 

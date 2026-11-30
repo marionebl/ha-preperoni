@@ -1,0 +1,434 @@
+"""LLM-backed services: prep_guide, cookit_convert, parse_photo (ai_task is faked)."""
+
+from __future__ import annotations
+
+import base64
+from pathlib import Path
+from typing import Any
+
+import pytest
+import voluptuous as vol
+from voluptuous_openapi import convert
+
+from homeassistant.const import CONF_DESCRIPTION, CONF_SELECTOR
+from homeassistant.core import HomeAssistant, ServiceCall, SupportsResponse
+from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
+from homeassistant.helpers import llm, selector
+
+from custom_components.preperoni.const import AI_TASK_ENTITY
+
+from .conftest import call, put, recipe
+
+ID_A = "aaaaaaaa-0000-4000-8000-000000000001"
+ID_B = "bbbbbbbb-0000-4000-8000-000000000002"
+JPEG = b"\xff\xd8\xff\xe0" + b"0" * 100
+URI = "media-source://media_source/local/"
+
+
+class FakeAI:
+    """Stands in for ai_task.generate_data and records what it got."""
+
+    def __init__(self, media_dir: Path) -> None:
+        self.calls: list[dict[str, Any]] = []
+        self.files_seen: list[list[bytes]] = []
+        self.reply: Any = {"data": {}}
+        self.media_dir = media_dir
+
+    async def handle(self, call: ServiceCall) -> Any:
+        self.calls.append(dict(call.data))
+        seen = []
+        for att in call.data.get("attachments") or []:
+            rel = att["media_content_id"].removeprefix(URI)
+            seen.append((self.media_dir / rel).read_bytes())
+        self.files_seen.append(seen)
+        if isinstance(self.reply, Exception):
+            raise self.reply
+        return self.reply
+
+
+@pytest.fixture
+def ai(hass: HomeAssistant, tmp_path: Path) -> FakeAI:
+    hass.config.media_dirs = {"local": str(tmp_path)}
+    fake = FakeAI(tmp_path)
+    hass.services.async_register(
+        "ai_task", "generate_data", fake.handle, supports_response=SupportsResponse.ONLY
+    )
+    hass.states.async_set(AI_TASK_ENTITY, "unknown")
+    return fake
+
+
+# Copied from homeassistant/components/ai_task/__init__.py (HA 2026.2): importing that
+# package needs hassil, which the test env does not have.
+STRUCTURE_FIELD_SCHEMA = vol.Schema(
+    {
+        vol.Optional(CONF_DESCRIPTION): str,
+        vol.Optional("required"): bool,
+        vol.Required(CONF_SELECTOR): selector.validate_selector,
+    }
+)
+
+
+def _validate_structure_fields(value: dict[str, Any]) -> vol.Schema:
+    fields = {}
+    for k, v in value.items():
+        field_class = vol.Required if v.get("required", False) else vol.Optional
+        fields[field_class(k, description=v.get(CONF_DESCRIPTION))] = selector.selector(
+            v[CONF_SELECTOR]
+        )
+    return vol.Schema(fields, extra=vol.PREVENT_EXTRA)
+
+
+def json_schema(structure: dict[str, Any]) -> dict[str, Any]:
+    """Validate like the real ai_task service does, then convert like Anthropic."""
+    schema = vol.All(vol.Schema({str: STRUCTURE_FIELD_SCHEMA}), _validate_structure_fields)(
+        structure
+    )
+    return convert(schema, custom_serializer=llm.selector_serializer)
+
+
+def tmp_files(tmp_path: Path) -> list[Path]:
+    d = tmp_path / "preperoni" / "tmp"
+    return list(d.iterdir()) if d.exists() else []
+
+
+# prep_guide
+
+PHASES = {
+    "phases": [
+        {
+            "name": "Chopping",
+            "steps": [
+                {
+                    "instruction": "Dice 3 onions",
+                    "recipeIds": [ID_A, ID_B],
+                    "shared": True,
+                    "ingredientKeys": ["onion"],
+                    "breakdown": [
+                        {"recipeId": ID_A, "detail": "2 onions"},
+                        {"recipeId": ID_B, "detail": "1 onion"},
+                    ],
+                },
+                {"instruction": "Boil rice", "recipeIds": [ID_A]},
+            ],
+        }
+    ]
+}
+
+
+async def seed_week(hass: HomeAssistant, prefs: dict[str, Any] | None = None) -> None:
+    await put(
+        hass,
+        "chunks/0",
+        {
+            "recipes": [
+                recipe(ID_A, "Potato Soup", steps=[{"title": "Peel", "imageUrl": "http://x/1.jpg"}]),
+                recipe(ID_B, "Fish Pie"),
+            ]
+        },
+    )
+    await put(hass, "plans/2026-49", {"weekKey": "2026-49", "recipeIds": [ID_A, ID_B]})
+    await put(
+        hass,
+        "state/overlay",
+        {"servings": {ID_A: 3}, "prefs": {"portions": 2, **(prefs or {})}},
+    )
+
+
+async def test_prep_guide_writes_and_returns_guide(hass: HomeAssistant, setup, ai: FakeAI) -> None:
+    await seed_week(hass)
+    ai.reply = {"data": PHASES}
+    res = await call(hass, "prep_guide", {"week": "2026-49"})
+
+    (sent,) = ai.calls
+    assert sent["entity_id"] == AI_TASK_ENTITY
+    assert sent["task_name"]
+    assert "Potato Soup" in sent["instructions"] and ID_B in sent["instructions"]
+    assert "http://x/1.jpg" in sent["instructions"]
+    assert "Cookit" in sent["instructions"]  # cookitPrep defaults to on
+    assert "attachments" not in sent
+    props = json_schema(sent["structure"])["properties"]["phases"]
+    assert props["type"] == "array"
+    assert {"instruction", "recipeIds", "shared", "breakdown"} <= set(
+        props["items"]["properties"]["steps"]["items"]["properties"]
+    )
+
+    assert res["recipeIds"] == [ID_A, ID_B]
+    # household 2, cookit on, overlay servings per recipe (empty when unset)
+    assert res["sig"] == "2|1|3|"
+    assert res["createdAt"].startswith("20")
+    step = res["phases"][0]["steps"][0]
+    assert step["breakdown"][0] == {"recipeId": ID_A, "detail": "2 onions"}
+    # Missing fields are filled in.
+    assert res["phases"][0]["steps"][1] == {
+        "instruction": "Boil rice",
+        "recipeIds": [ID_A],
+        "shared": False,
+        "ingredientKeys": [],
+        "imageUrl": None,
+        "breakdown": [],
+    }
+    stored = await call(hass, "doc_get", {"path": "guides/2026-49"})
+    assert stored["data"] == res
+
+
+async def test_prep_guide_cookit_off(hass: HomeAssistant, setup, ai: FakeAI) -> None:
+    await seed_week(hass, {"cookitPrep": False})
+    ai.reply = {"data": PHASES}
+    res = await call(hass, "prep_guide", {"week": "2026-49"})
+    assert "Cookit" not in ai.calls[0]["instructions"]
+    assert res["sig"] == "2|0|3|"
+
+
+async def test_prep_guide_needs_plan(hass: HomeAssistant, setup, ai: FakeAI) -> None:
+    with pytest.raises(ServiceValidationError, match="2026-50"):
+        await call(hass, "prep_guide", {"week": "2026-50"})
+    assert ai.calls == []
+
+
+async def test_prep_guide_bad_output_writes_nothing(hass: HomeAssistant, setup, ai: FakeAI) -> None:
+    await seed_week(hass)
+    ai.reply = {"data": {"phases": "nope"}}
+    with pytest.raises(HomeAssistantError, match="phases"):
+        await call(hass, "prep_guide", {"week": "2026-49"})
+    assert (await call(hass, "doc_get", {"path": "guides/2026-49"}))["exists"] is False
+
+
+async def test_missing_entity_is_clear(hass: HomeAssistant, setup, ai: FakeAI) -> None:
+    await seed_week(hass)
+    hass.states.async_remove(AI_TASK_ENTITY)
+    with pytest.raises(HomeAssistantError, match=AI_TASK_ENTITY):
+        await call(hass, "prep_guide", {"week": "2026-49"})
+    assert ai.calls == []
+
+
+async def test_failed_call_is_wrapped(hass: HomeAssistant, setup, ai: FakeAI) -> None:
+    await seed_week(hass)
+    ai.reply = HomeAssistantError("model overloaded")
+    with pytest.raises(HomeAssistantError, match="model overloaded"):
+        await call(hass, "prep_guide", {"week": "2026-49"})
+    assert (await call(hass, "doc_get", {"path": "guides/2026-49"}))["exists"] is False
+
+
+# cookit_convert
+
+CMD = {"program": "Sweating", "userInstruction": "Sweat onions", "targetTemperatureC": 120}
+
+
+async def seed_steps(hass: HomeAssistant, **extra: Any) -> None:
+    await put(
+        hass,
+        "chunks/0",
+        {
+            "recipes": [
+                recipe(
+                    ID_A,
+                    "Curry",
+                    steps=["Chop onions", {"title": "Simmer", "ingredientNames": ["Onion"]}],
+                    **extra,
+                )
+            ]
+        },
+    )
+
+
+async def test_cookit_convert_normal_to_cookit(hass: HomeAssistant, setup, ai: FakeAI) -> None:
+    await seed_steps(hass)
+    ai.reply = {
+        "data": {
+            "native": "normal",
+            "converted": [
+                {"title": "Cookit: sweat onions", "ingredientNames": [], "cookitCommand": CMD},
+                {"title": "Serve", "imageUrl": "", "ingredientNames": ["Onion"]},
+            ],
+        }
+    }
+    res = await call(hass, "cookit_convert", {"recipe_id": ID_A})
+
+    (sent,) = ai.calls
+    assert sent["entity_id"] == AI_TASK_ENTITY
+    assert "Curry" in sent["instructions"] and "Chop onions" in sent["instructions"]
+    assert "160" in sent["instructions"] and "ONE COMPONENT" in sent["instructions"]
+    props = json_schema(sent["structure"])["properties"]
+    assert {"native", "converted", "structuredCookitSteps", "unsuitableForCookit"} <= set(props)
+    cmd = props["converted"]["items"]["properties"]["cookitCommand"]["properties"]
+    assert "Sweating" in cmd["program"]["enum"]
+
+    original = [
+        {"title": "Chop onions", "imageUrl": None, "ingredientNames": [], "cookitCommand": None},
+        {"title": "Simmer", "imageUrl": None, "ingredientNames": ["Onion"], "cookitCommand": None},
+    ]
+    assert res["normal_steps"] == original
+    assert res["cookit_steps"][0]["cookitCommand"] == CMD
+    # A missing cookitCommand means a manual step.
+    assert res["cookit_steps"][1] == {
+        "title": "Serve", "imageUrl": None, "ingredientNames": ["Onion"], "cookitCommand": None,
+    }
+    assert res["cookit_unsuitable"] == 0 and res["cookit_unsuitable_reason"] is None
+    patch = (await call(hass, "doc_get", {"path": f"patches/{ID_A}"}))["data"]
+    assert patch["cookit_steps"] == res["cookit_steps"]
+    assert patch["normal_steps"] == original
+    assert patch["cookit_unsuitable"] == 0
+    # The merged recipe view sees the patch.
+    assert (await call(hass, "get_recipe", {"recipe_id": ID_A}))["recipe"]["cookit_steps"]
+
+
+async def test_cookit_convert_keeps_existing_normal_steps(hass: HomeAssistant, setup, ai: FakeAI) -> None:
+    keep = [{"title": "Old", "imageUrl": None, "ingredientNames": []}]
+    await seed_steps(hass, normal_steps=keep)
+    ai.reply = {"data": {"native": "normal", "converted": [{"title": "C", "cookitCommand": None}]}}
+    res = await call(hass, "cookit_convert", {"recipe_id": ID_A})
+    assert res["normal_steps"] == keep
+    # Not written again: the recipe already has them.
+    assert "normal_steps" not in (await call(hass, "doc_get", {"path": f"patches/{ID_A}"}))["data"]
+
+
+async def test_cookit_convert_native_cookit_and_unsuitable(hass: HomeAssistant, setup, ai: FakeAI) -> None:
+    await seed_steps(hass)
+    ai.reply = {
+        "data": {
+            "native": "cookit",
+            "converted": [{"title": "Pan fry", "cookitCommand": None}],
+            "structuredCookitSteps": [{"title": "Cookit: x", "cookitCommand": CMD}],
+        }
+    }
+    res = await call(hass, "cookit_convert", {"recipe_id": ID_A})
+    assert res["normal_steps"][0]["title"] == "Pan fry"
+    assert res["cookit_steps"][0]["cookitCommand"] == CMD
+
+    ai.reply = {
+        "data": {
+            "native": "normal",
+            "unsuitableForCookit": True,
+            "unsuitableReason": "Needs oven baking",
+            "converted": [{"title": "Bake", "cookitCommand": None}],
+        }
+    }
+    res = await call(hass, "cookit_convert", {"recipe_id": ID_A})
+    assert res["cookit_unsuitable"] == 1
+    assert res["cookit_unsuitable_reason"] == "Needs oven baking"
+
+
+async def test_cookit_convert_rejects_hot_commands(hass: HomeAssistant, setup, ai: FakeAI) -> None:
+    await seed_steps(hass)
+    hot = {**CMD, "targetTemperatureC": 200}
+    ai.reply = {"data": {"native": "normal", "converted": [{"title": "x", "cookitCommand": hot}]}}
+    with pytest.raises(HomeAssistantError, match="160"):
+        await call(hass, "cookit_convert", {"recipe_id": ID_A})
+    assert (await call(hass, "doc_get", {"path": f"patches/{ID_A}"}))["exists"] is False
+
+
+async def test_cookit_convert_unknown_or_stepless(hass: HomeAssistant, setup, ai: FakeAI) -> None:
+    with pytest.raises(ServiceValidationError, match="Unknown recipe"):
+        await call(hass, "cookit_convert", {"recipe_id": "nope"})
+    await put(hass, "chunks/0", {"recipes": [recipe(ID_B, "Empty")]})
+    with pytest.raises(ServiceValidationError, match="no steps"):
+        await call(hass, "cookit_convert", {"recipe_id": ID_B})
+    assert ai.calls == []
+
+
+# parse_photo
+
+def b64(raw: bytes = JPEG) -> str:
+    return base64.b64encode(raw).decode()
+
+
+async def test_parse_photo_recipe(hass: HomeAssistant, setup, ai: FakeAI, tmp_path: Path) -> None:
+    ai.reply = {
+        "data": {
+            "title": "Pancakes",
+            "ingredients": ["200 g flour", "2 eggs"],
+            "servings": 4,
+            "steps": [{"text": "Mix.", "ingredientNames": ["flour"]}],
+        }
+    }
+    rev = (await call(hass, "doc_get", {"path": "x/y"}))["rev"]
+    res = await call(hass, "parse_photo", {"kind": "recipe", "images": [b64(), b64(JPEG + b"1")]})
+
+    (sent,) = ai.calls
+    assert sent["entity_id"] == AI_TASK_ENTITY
+    assert "printed" in sent["instructions"]
+    atts = sent["attachments"]
+    assert len(atts) == 2
+    assert all(
+        a["media_content_id"].startswith(URI + "preperoni/tmp/")
+        and a["media_content_id"].endswith(".jpg")
+        and a["media_content_type"] == "image/jpeg"
+        for a in atts
+    )
+    assert ai.files_seen[0] == [JPEG, JPEG + b"1"]
+    assert tmp_files(tmp_path) == []
+    assert {"title", "ingredients", "steps"} <= set(json_schema(sent["structure"])["properties"])
+
+    assert res == {
+        "title": "Pancakes",
+        "ingredients": ["200 g flour", "2 eggs"],
+        "servings": 4,
+        "activeTimeMin": None,
+        "totalTimeMin": None,
+        "steps": [
+            {"title": "Mix.", "imageUrl": None, "ingredientNames": ["flour"], "cookitCommand": None}
+        ],
+    }
+    # Writes nothing.
+    assert (await call(hass, "doc_get", {"path": "x/y"}))["rev"] == rev
+
+
+async def test_parse_photo_fridge_and_inventory(hass: HomeAssistant, setup, ai: FakeAI, tmp_path: Path) -> None:
+    ai.reply = {"data": {"items": [{"de": "Sahne", "en": "cream"}, {"de": "", "en": ""}]}}
+    res = await call(hass, "parse_photo", {"kind": "fridge", "images": [b64()]})
+    assert res == {"items": [{"de": "Sahne", "en": "cream"}]}
+    assert "fridge" in ai.calls[-1]["instructions"]
+
+    ai.reply = {
+        "data": {
+            "items": [
+                {"name": "Milch", "q": 500, "u": "ml", "note": "halb voll", "days": 3, "leftover": False},
+                {"name": "Suppe", "q": 2, "u": "stk"},
+                {"name": "", "q": 1, "u": "g"},
+            ]
+        }
+    }
+    res = await call(hass, "parse_photo", {"kind": "inventory", "images": [b64()]})
+    assert res["items"] == [
+        {"name": "Milch", "q": 500, "u": "ml", "note": "halb voll", "days": 3, "leftover": False},
+        {"name": "Suppe", "q": 2, "u": "stk", "note": "", "days": None, "leftover": False},
+    ]
+    assert "German pack sizes" in ai.calls[-1]["instructions"]
+    assert tmp_files(tmp_path) == []
+
+
+async def test_parse_photo_cleans_up_on_error(hass: HomeAssistant, setup, ai: FakeAI, tmp_path: Path) -> None:
+    ai.reply = HomeAssistantError("boom")
+    with pytest.raises(HomeAssistantError, match="boom"):
+        await call(hass, "parse_photo", {"kind": "fridge", "images": [b64(), b64()]})
+    assert len(ai.files_seen[0]) == 2
+    assert tmp_files(tmp_path) == []
+
+
+async def test_parse_photo_falls_back_to_config_media(hass: HomeAssistant, setup, ai: FakeAI, tmp_path: Path) -> None:
+    hass.config.media_dirs = {}
+    media = Path(hass.config.path("media"))
+    ai.media_dir = media
+    ai.reply = {"data": {"items": []}}
+    await call(hass, "parse_photo", {"kind": "fridge", "images": [b64()]})
+    assert ai.files_seen[0] == [JPEG]
+    assert not list((media / "preperoni" / "tmp").iterdir())
+
+
+@pytest.mark.parametrize(
+    ("data", "message"),
+    [
+        ({"kind": "recipe", "images": []}, "at least 1"),
+        ({"kind": "recipe", "images": ["QQ=="] * 5}, "at most 4"),
+        ({"kind": "soup", "images": ["QQ=="]}, "must be one of"),
+        ({"kind": "recipe", "images": ["not base64!!"]}, "base64"),
+        ({"kind": "recipe", "images": [base64.b64encode(b"GIF89a....").decode()]}, "JPEG"),
+        ({"kind": "recipe", "images": [base64.b64encode(JPEG + b"0" * 4_200_000).decode()]}, "4 MB"),
+    ],
+)
+async def test_parse_photo_validates_images(
+    hass: HomeAssistant, setup, ai: FakeAI, tmp_path: Path, data: dict, message: str
+) -> None:
+    with pytest.raises((vol.Invalid, ServiceValidationError), match=message):
+        await call(hass, "parse_photo", data)
+    assert ai.calls == [] and tmp_files(tmp_path) == []

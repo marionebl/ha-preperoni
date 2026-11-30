@@ -1,6 +1,49 @@
 {
   "config": {
-    "step": {"user": {"title": "Preperoni", "description": "Set up the Preperoni recipe store."}},
-    "abort": {"single_instance_allowed": "Preperoni is already set up."}
+    "step": {
+      "user": {
+        "title": "Preperoni",
+        "description": "Set up the Preperoni recipe store."
+      }
+    },
+    "abort": {
+      "single_instance_allowed": "Preperoni is already set up."
+    }
+  },
+  "services": {
+    "prep_guide": {
+      "name": "Prep guide",
+      "description": "Writes a batch prep guide for a week's plan to guides/<week> with ai_task, and returns it.",
+      "fields": {
+        "week": {
+          "name": "Week",
+          "description": "Week key, for example 2026-49."
+        }
+      }
+    },
+    "cookit_convert": {
+      "name": "Convert to Cookit",
+      "description": "Rewrites a recipe's steps for or from the Bosch Cookit with ai_task and stores the result in patches/<recipe_id>.",
+      "fields": {
+        "recipe_id": {
+          "name": "Recipe",
+          "description": "Id of the recipe to convert."
+        }
+      }
+    },
+    "parse_photo": {
+      "name": "Parse photo",
+      "description": "Reads a recipe, the fridge or the inventory from up to 4 photos with ai_task. Returns the result and stores nothing.",
+      "fields": {
+        "kind": {
+          "name": "Kind",
+          "description": "recipe, fridge or inventory."
+        },
+        "images": {
+          "name": "Images",
+          "description": "1 to 4 base64 JPEG strings, 4 MB each at most."
+        }
+      }
+    }
   }
 }

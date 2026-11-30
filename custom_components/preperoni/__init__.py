@@ -11,6 +11,7 @@ from homeassistant.core import HomeAssistant, ServiceCall, ServiceResponse, Supp
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.typing import ConfigType
 
+from . import ai
 from .const import DOMAIN
 from .runtime import PreperoniConfigEntry, Runtime
 from .store import check_collection
@@ -75,6 +76,20 @@ SERVICES: dict[str, tuple[vol.Schema, SupportsResponse]] = {
     ),
     "get_recipe": (vol.Schema({vol.Required("recipe_id"): cv.string}), SupportsResponse.ONLY),
     "download_photos": (vol.Schema({}), SupportsResponse.OPTIONAL),
+    # LLM services (ai_task), see ai.py
+    "prep_guide": (vol.Schema({vol.Required("week"): cv.string}), SupportsResponse.OPTIONAL),
+    "cookit_convert": (vol.Schema({vol.Required("recipe_id"): cv.string}), SupportsResponse.OPTIONAL),
+    "parse_photo": (
+        vol.Schema(
+            {
+                vol.Required("kind"): vol.In(ai.PHOTO_KINDS),
+                vol.Required("images"): vol.All(
+                    [cv.string], vol.Length(min=1, max=ai.MAX_IMAGES)
+                ),
+            }
+        ),
+        SupportsResponse.ONLY,
+    ),
 }
 
 
@@ -104,6 +119,12 @@ async def _handle(call: ServiceCall) -> ServiceResponse:
             return {"recipe": rt.get_recipe(d["recipe_id"])}
         case "download_photos":
             return rt.start_photos()
+        case "prep_guide":
+            return await ai.prep_guide(rt, d["week"])
+        case "cookit_convert":
+            return await ai.cookit_convert(rt, d["recipe_id"])
+        case "parse_photo":
+            return await ai.parse_photo(call.hass, d["kind"], d["images"])
     if call.service == "doc_set":
         rev = store.set(d["path"], d["data"])
     elif call.service == "doc_set_many":

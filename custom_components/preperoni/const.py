@@ -10,3 +10,5 @@ PHOTO_URL = "/local/preperoni/img"
 DEFAULT_PORTIONS = 4
 CARRY_FROM = "2026-11-07"
 SEGMENT = re.compile(r"^[A-Za-z0-9_\-.~:@+]{1,200}$")
+# Every LLM call goes through ai_task.generate_data on this entity.
+AI_TASK_ENTITY = "ai_task.home_claude_ai_task"

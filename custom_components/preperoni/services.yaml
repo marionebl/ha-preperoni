@@ -33,3 +33,13 @@ get_recipe:
   fields:
     recipe_id: {required: true, selector: {text: }}
 download_photos:
+prep_guide:
+  fields:
+    week: {required: true, example: "2026-49", selector: {text: }}
+cookit_convert:
+  fields:
+    recipe_id: {required: true, selector: {text: }}
+parse_photo:
+  fields:
+    kind: {required: true, selector: {select: {options: [recipe, fridge, inventory]}}}
+    images: {required: true, selector: {object: }}
