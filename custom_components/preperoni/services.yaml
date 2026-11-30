@@ -40,6 +40,8 @@ import_url:
 prep_guide:
   fields:
     week: {required: true, example: "2026-49", selector: {text: }}
+    recipe_ids: {selector: {object: }}
+    cookit: {selector: {boolean: }}
 cookit_convert:
   fields:
     recipe_id: {required: true, selector: {text: }}

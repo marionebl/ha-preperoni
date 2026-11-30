@@ -169,9 +169,12 @@ def household(prefs: dict[str, Any]) -> int | float:
     return n if ok else DEFAULT_PORTIONS
 
 
-def prep_sig(prefs: dict[str, Any], servings: dict[str, Any], ids: list[str]) -> str:
-    """Cache key: household, cookit flag, per-recipe servings."""
-    cookit = 0 if prefs.get("cookitPrep") is False else 1
+def prep_sig(
+    prefs: dict[str, Any], servings: dict[str, Any], ids: list[str], cookit_on: bool | None = None
+) -> str:
+    """Cache key: household, cookit flag, per-recipe servings. The flag may be passed in."""
+    on = prefs.get("cookitPrep") is not False if cookit_on is None else cookit_on
+    cookit = 1 if on else 0
     parts = [household(prefs), cookit, *[servings.get(i) or "" for i in ids]]
     return "|".join(str(p) for p in parts)
 
@@ -260,24 +263,37 @@ def clean_phases(data: dict[str, Any]) -> list[dict[str, Any]]:
     return out
 
 
-async def prep_guide(rt: Runtime, week: str) -> dict[str, Any]:
-    """Generate and store guides/<week> for the plan of that week."""
+async def prep_guide(
+    rt: Runtime, week: str, recipe_ids: list[str] | None = None, cookit: bool | None = None
+) -> dict[str, Any]:
+    """Generate and store guides/<week> for the plan of that week.
+
+    recipe_ids picks a subset of the plan (kept in plan order). cookit overrides the pref.
+    """
     plan = _plan_for(rt.store, week)
     ids = [i for i in (plan or {}).get("recipeIds") or [] if isinstance(i, str)]
     if not ids:
         raise ServiceValidationError(f"No plan with recipes for week {week}")
+    if recipe_ids is not None:
+        if not recipe_ids:
+            raise ServiceValidationError("Pick at least one recipe for the prep guide")
+        outside = [i for i in recipe_ids if i not in ids]
+        if outside:
+            raise ServiceValidationError(f"Recipes not in the plan of week {week}: {', '.join(outside)}")
+        ids = [i for i in ids if i in recipe_ids]
     recipes = [rt.snapshot.recipes[i] for i in ids if i in rt.snapshot.recipes]
     if not recipes:
         raise ServiceValidationError(f"None of the recipes of week {week} exist")
     overlay = rt.store.data("state", "overlay") or {}
     prefs = overlay.get("prefs") or {}
-    cookit = prefs.get("cookitPrep") is not False
+    if cookit is None:
+        cookit = prefs.get("cookitPrep") is not False
     prompt = prep_prompt(recipes, household(prefs), cookit)
     data = await generate(rt.hass, "Preperoni prep guide", prompt, PREP_STRUCTURE)
     guide = {
         "phases": clean_phases(data),
         "recipeIds": ids,
-        "sig": prep_sig(prefs, overlay.get("servings") or {}, ids),
+        "sig": prep_sig(prefs, overlay.get("servings") or {}, ids, cookit),
         "createdAt": dt_util.utcnow().isoformat(),
     }
     rt.store.set(f"guides/{week}", guide)

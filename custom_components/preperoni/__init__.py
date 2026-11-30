@@ -88,7 +88,16 @@ SERVICES: dict[str, tuple[vol.Schema, SupportsResponse]] = {
         SupportsResponse.ONLY,
     ),
     # LLM services (ai_task), see ai.py
-    "prep_guide": (vol.Schema({vol.Required("week"): cv.string}), SupportsResponse.OPTIONAL),
+    "prep_guide": (
+        vol.Schema(
+            {
+                vol.Required("week"): cv.string,
+                vol.Optional("recipe_ids"): vol.All(cv.ensure_list, [cv.string]),
+                vol.Optional("cookit"): cv.boolean,
+            }
+        ),
+        SupportsResponse.OPTIONAL,
+    ),
     "cookit_convert": (vol.Schema({vol.Required("recipe_id"): cv.string}), SupportsResponse.OPTIONAL),
     "publish_cookit": (
         vol.Schema(
@@ -139,7 +148,7 @@ async def _handle(call: ServiceCall) -> ServiceResponse:
         case "import_url":
             return await import_url(rt, d["url"], d["dry_run"])
         case "prep_guide":
-            return await ai.prep_guide(rt, d["week"])
+            return await ai.prep_guide(rt, d["week"], d.get("recipe_ids"), d.get("cookit"))
         case "cookit_convert":
             return await ai.cookit_convert(rt, d["recipe_id"])
         case "publish_cookit":

@@ -18,6 +18,14 @@
         "week": {
           "name": "Week",
           "description": "Week key, for example 2026-49."
+        },
+        "recipe_ids": {
+          "name": "Recipes",
+          "description": "Ids of the plan's recipes to prepare. Default: all recipes of the plan."
+        },
+        "cookit": {
+          "name": "Use Cookit",
+          "description": "Plan around the Cookit. Default: the cookitPrep preference."
         }
       }
     },

@@ -179,6 +179,48 @@ async def test_prep_guide_cookit_off(hass: HomeAssistant, setup, ai: FakeAI) -> 
     assert res["sig"] == "2|0|3|"
 
 
+async def test_prep_guide_recipe_ids_picks_meals(hass: HomeAssistant, setup, ai: FakeAI) -> None:
+    await seed_week(hass)
+    ai.reply = {"data": PHASES}
+    res = await call(hass, "prep_guide", {"week": "2026-49", "recipe_ids": [ID_B]})
+    prompt = ai.calls[0]["instructions"]
+    assert "Fish Pie" in prompt and "Potato Soup" not in prompt
+    assert res["recipeIds"] == [ID_B]
+    # The cache key follows the selection: household 2, cookit on, servings of ID_B (unset).
+    assert res["sig"] == "2|1|"
+    stored = await call(hass, "doc_get", {"path": "guides/2026-49"})
+    assert stored["data"]["recipeIds"] == [ID_B]
+
+
+async def test_prep_guide_recipe_ids_keep_plan_order(hass: HomeAssistant, setup, ai: FakeAI) -> None:
+    await seed_week(hass)
+    ai.reply = {"data": PHASES}
+    res = await call(hass, "prep_guide", {"week": "2026-49", "recipe_ids": [ID_B, ID_A]})
+    assert res["recipeIds"] == [ID_A, ID_B]
+
+
+async def test_prep_guide_recipe_ids_must_be_in_plan(hass: HomeAssistant, setup, ai: FakeAI) -> None:
+    await seed_week(hass)
+    with pytest.raises(ServiceValidationError, match="not in the plan"):
+        await call(hass, "prep_guide", {"week": "2026-49", "recipe_ids": [ID_A, "nope"]})
+    with pytest.raises(ServiceValidationError, match="at least one"):
+        await call(hass, "prep_guide", {"week": "2026-49", "recipe_ids": []})
+    assert ai.calls == []
+
+
+async def test_prep_guide_cookit_param_wins_over_prefs(hass: HomeAssistant, setup, ai: FakeAI) -> None:
+    await seed_week(hass)  # prefs: cookit on by default
+    ai.reply = {"data": PHASES}
+    res = await call(hass, "prep_guide", {"week": "2026-49", "cookit": False})
+    assert "Cookit" not in ai.calls[0]["instructions"]
+    assert res["sig"] == "2|0|3|"
+
+    await seed_week(hass, {"cookitPrep": False})
+    res = await call(hass, "prep_guide", {"week": "2026-49", "cookit": True})
+    assert "Cookit" in ai.calls[1]["instructions"]
+    assert res["sig"] == "2|1|3|"
+
+
 async def test_prep_guide_needs_plan(hass: HomeAssistant, setup, ai: FakeAI) -> None:
     with pytest.raises(ServiceValidationError, match="2026-50"):
         await call(hass, "prep_guide", {"week": "2026-50"})
