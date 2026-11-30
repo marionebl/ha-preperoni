@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import re
 import uuid
 from html import unescape
@@ -21,6 +22,7 @@ from homeassistant.util import dt as dt_util
 from .const import AI_TASK_ENTITY, COOKIT_ADDON_URL, COOKIT_HOST
 from .runtime import Runtime
 
+_LOGGER = logging.getLogger(__name__)
 FETCH_TIMEOUT = aiohttp.ClientTimeout(total=15)
 # Some sites block clients without a browser-like agent.
 USER_AGENT = (
@@ -447,3 +449,40 @@ async def import_url(rt: Runtime, url: str, dry_run: bool) -> dict[str, Any]:
         rt.store.set(f"patches/{recipe['id']}", recipe)
         rt.refresh()
     return {"recipe": recipe, "existing": False}
+
+
+# Import jobs: the page writes jobs/<id>; HA imports it, then removes it or marks it failed.
+
+JOB_TYPE = "import-url"
+
+
+async def run_job(rt: Runtime, job_id: str) -> None:
+    """Import one pending job. The recipe is written before the job goes, so the page has no gap."""
+    path = f"jobs/{job_id}"
+    async with rt.job_lock:
+        job = rt.store.data("jobs", job_id)
+        if not job or job.get("status") != "pending":
+            return
+        try:
+            await import_url(rt, str(job.get("url")), False)
+        except Exception as err:  # noqa: BLE001 - any failure belongs on the card
+            _LOGGER.debug("Import job %s failed: %s", job_id, err)
+            # A dismissed job stays gone.
+            if rt.store.data("jobs", job_id) is not None:
+                rt.store.update(path, {"status": "failed", "error": str(err) or "Import failed"})
+        else:
+            rt.store.delete(path)
+        rt.refresh()
+
+
+def kick_jobs(rt: Runtime) -> None:
+    """Start a task for each pending import job that is not running yet."""
+    # A task can start at once and change the collection, so iterate over a copy.
+    rt.jobs = {j: t for j, t in rt.jobs.items() if not t.done()}
+    for job_id, doc in list(rt.store.collection("jobs").items()):
+        data = doc["data"]
+        if data.get("type") == JOB_TYPE and data.get("status") == "pending" and job_id not in rt.jobs:
+            task = rt.entry.async_create_background_task(
+                rt.hass, run_job(rt, job_id), f"preperoni_job_{job_id}"
+            )
+            rt.jobs[job_id] = task
