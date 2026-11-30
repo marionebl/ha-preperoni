@@ -198,6 +198,18 @@ async def test_today_sunday_and_none(hass: HomeAssistant, setup) -> None:
     assert hass.states.get("sensor.preperoni_today").state == "unknown"
 
 
+@freeze_time(SUN)
+async def test_today_weekend_skips_discarded(hass: HomeAssistant, setup) -> None:
+    await seed(hass)
+    await put(hass, "plans/2026-48", plan(
+        "2026-48", [ID_A, ID_B, ID_C], days={ID_C: "sun", ID_A: "sun"},
+        status={ID_C: "discarded"}))
+    assert hass.states.get("sensor.preperoni_today").attributes["recipe_id"] == ID_A
+    await put(hass, "plans/2026-48", plan(
+        "2026-48", [ID_C], days={ID_C: "sun"}, status={ID_C: "discarded"}))
+    assert hass.states.get("sensor.preperoni_today").state == "unknown"
+
+
 @freeze_time(MON)
 async def test_carry_over(hass: HomeAssistant, setup) -> None:
     await seed(hass)

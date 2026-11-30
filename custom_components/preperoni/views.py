@@ -168,7 +168,7 @@ def _today_id(snap: Snapshot, today: date) -> str | None:
     wanted = {5: "sat", 6: "sun"}.get(today.weekday())
     if wanted:
         for e in snap.entries:
-            if e.day == wanted:
+            if e.day == wanted and e.status != "discarded":
                 return e.id
         return None
     for e in snap.entries:
