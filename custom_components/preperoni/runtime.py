@@ -39,6 +39,14 @@ def search_view(recipe: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def write_atomic(folder: Path, name: str, body: bytes) -> None:
+    """Write through a .part file so a reader never sees half an image."""
+    folder.mkdir(parents=True, exist_ok=True)
+    tmp = folder / f"{name}.part"
+    tmp.write_bytes(body)
+    tmp.replace(folder / name)
+
+
 class Runtime:
     """Holds the store, the cached snapshot and photo progress."""
 
@@ -50,6 +58,9 @@ class Runtime:
         self.photos = {"photos_done": 0, "photos_total": 0, "photos_failed": 0}
         self._photo_files: set[str] = set()
         self._downloading = False
+        # Import jobs run one at a time; `jobs` holds their tasks by job id.
+        self.job_lock = asyncio.Lock()
+        self.jobs: dict[str, asyncio.Task[None]] = {}
 
     @property
     def photo_dir(self) -> Path:
@@ -193,8 +204,9 @@ class Runtime:
             self.refresh()
 
     def _write(self, name: str, body: bytes) -> None:
-        d = self.photo_dir
-        d.mkdir(parents=True, exist_ok=True)
-        tmp = d / f"{name}.part"
-        tmp.write_bytes(body)
-        tmp.replace(d / name)
+        write_atomic(self.photo_dir, name, body)
+
+    async def jobs_idle(self) -> None:
+        """Wait until no import job is running (tests use this)."""
+        while running := [t for t in self.jobs.values() if not t.done()]:
+            await asyncio.gather(*running, return_exceptions=True)

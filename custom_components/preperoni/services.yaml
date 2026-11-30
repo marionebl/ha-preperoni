@@ -37,6 +37,10 @@ import_url:
   fields:
     url: {required: true, example: "https://example.com/recipe", selector: {text: }}
     dry_run: {selector: {boolean: }}
+save_source_photos:
+  fields:
+    recipe_id: {required: true, selector: {text: }}
+    images: {required: true, selector: {object: }}
 prep_guide:
   fields:
     week: {required: true, example: "2026-49", selector: {text: }}

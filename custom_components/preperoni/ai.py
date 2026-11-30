@@ -16,8 +16,8 @@ from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.util import dt as dt_util
 
-from .const import AI_TASK_ENTITY, DEFAULT_PORTIONS
-from .runtime import Runtime
+from .const import AI_TASK_ENTITY, DEFAULT_PORTIONS, SOURCE_DIR, SOURCE_URL
+from .runtime import Runtime, write_atomic
 from .views import _plan_for, scaled_ingredients
 
 _LOGGER = logging.getLogger(__name__)
@@ -665,3 +665,21 @@ async def parse_photo(hass: HomeAssistant, kind: str, images: list[str]) -> dict
     finally:
         await hass.async_add_executor_job(_remove_all, paths)
     return clean_photo(kind, data)
+
+
+def _save_sources(folder: Path, images: list[str]) -> int:
+    """Validate all images first, then write them as 0.jpg, 1.jpg, ... and drop older extras."""
+    raws = _decode(images)
+    for n, raw in enumerate(raws):
+        write_atomic(folder, f"{n}.jpg", raw)
+    for old in folder.glob("*.jpg"):
+        if not old.stem.isdigit() or int(old.stem) >= len(raws):
+            old.unlink(missing_ok=True)
+    return len(raws)
+
+
+async def save_source_photos(hass: HomeAssistant, recipe_id: str, images: list[str]) -> dict[str, Any]:
+    """Keep the photos a recipe was read from. The page records the urls on patches/<id>."""
+    folder = Path(hass.config.path(SOURCE_DIR)) / recipe_id
+    count = await hass.async_add_executor_job(_save_sources, folder, images)
+    return {"urls": [f"{SOURCE_URL}/{recipe_id}/{n}.jpg" for n in range(count)]}
