@@ -5,12 +5,14 @@ import assert from "node:assert/strict";
 const APP = "https://app.example";
 let registered;
 const listeners = [];
-globalThis.HTMLElement = class {};
+globalThis.HTMLElement = class { style = {}; };
 globalThis.customElements = { define: (n, c) => (registered = [n, c]) };
 globalThis.window = { addEventListener: (t, f) => listeners.push(f), removeEventListener() {} };
 const sent = [];
 const frame = { contentWindow: { postMessage: (m, o) => sent.push([m, o]) }, style: {}, setAttribute() {} };
-globalThis.document = { createElement: () => frame };
+globalThis.document = {
+  createElement: (tag) => (tag === "iframe" ? frame : { tag, style: {}, appendChild() {} }),
+};
 
 await import("../../custom_components/preperoni/frontend/preperoni-panel.js");
 
@@ -66,4 +68,14 @@ test("replies with token-error when refresh fails", async () => {
   assert.equal(sent[0][0].type, "preperoni:token-error");
   assert.equal(sent[0][0].message, "nope");
   assert.equal(sent[0][1], APP);
+});
+
+test("shows HA's menu button only on narrow screens", () => {
+  const el = make({ expired: false, accessToken: "T", data: {} });
+  el.narrow = true;
+  assert.equal(el._bar.style.display, "flex");
+  assert.equal(el._menu.narrow, true);
+  assert.equal(el._menu.hass, el.hass);
+  el.narrow = false;
+  assert.equal(el._bar.style.display, "none");
 });

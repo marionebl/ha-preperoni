@@ -7,10 +7,40 @@ class PreperoniPanel extends HTMLElement {
     this._frame = document.createElement("iframe");
     this._frame.setAttribute("allow", "clipboard-write");
     this._frame.setAttribute("src", `${this._origin}/?embed=1`);
-    Object.assign(this._frame.style, { width: "100%", height: "100vh", border: "0", display: "block" });
+    Object.assign(this._frame.style, { width: "100%", height: "100%", border: "0", display: "block", flex: "1" });
+    // On narrow screens HA hides the sidebar; its menu button is the only way back.
+    this._menu = document.createElement("ha-menu-button");
+    this._bar = document.createElement("div");
+    Object.assign(this._bar.style, { height: "56px", display: "flex", alignItems: "center", padding: "0 4px" });
+    this._bar.appendChild(this._menu);
+    Object.assign(this.style, { display: "flex", flexDirection: "column", height: "100vh" });
     this._onMessage = (event) => this._handle(event);
     window.addEventListener("message", this._onMessage);
-    this.attachShadow({ mode: "open" }).appendChild(this._frame);
+    const root = this.attachShadow({ mode: "open" });
+    root.appendChild(this._bar);
+    root.appendChild(this._frame);
+    this._sync();
+  }
+
+  set hass(value) {
+    this._hass = value;
+    this._sync();
+  }
+
+  get hass() {
+    return this._hass;
+  }
+
+  set narrow(value) {
+    this._narrow = value;
+    this._sync();
+  }
+
+  _sync() {
+    if (!this._menu) return;
+    this._menu.hass = this._hass;
+    this._menu.narrow = this._narrow;
+    this._bar.style.display = this._narrow ? "flex" : "none";
   }
 
   disconnectedCallback() {
