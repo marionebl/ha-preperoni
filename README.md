@@ -29,7 +29,7 @@ tombstones so a client can sync with `changes`. The `images` collection is not s
 | `search` | `query`, `tags?`, `limit=20` | `{recipes: [{id, title, servings, ingredients}]}` |
 | `get_recipe` | `recipe_id` | `{recipe}` (adds `photo` when downloaded) |
 | `import_url` | `url`, `dry_run=false` | `{recipe, existing}` (see below) |
-| `download_photos` | none | starts a background download to `/config/www/preperoni/img/` |
+| `download_photos` | none | starts a background download to `/media/preperoni/img/` (served at `/local/preperoni/img/`) |
 | `prep_guide` | `week` (e.g. `2026-49`) | the guide `{phases, recipeIds, sig, createdAt}`, also written to `guides/<week>` |
 | `cookit_convert` | `recipe_id` | `{cookit_steps, normal_steps, cookit_native, cookit_unsuitable, cookit_unsuitable_reason}`, also merged into `patches/<recipe_id>` |
 | `publish_cookit` | `recipe_id`, `unpublish=false` | `{sourceId, deeplink}` (`{}` when unpublishing); uploads through the Cookit add-on and stores `cookit_ugr` in `patches/<recipe_id>`; an already published recipe is returned without a new upload |
@@ -58,6 +58,10 @@ entity is missing or the call fails. `parse_photo` saves the images briefly to
 `<media>/preperoni/tmp/` (the `local` media dir, else `/config/media`), passes them as
 `media-source://` attachments and deletes them afterwards. `prep_guide` uses
 `state/overlay` `prefs.portions` and `prefs.cookitPrep` (default on).
+
+## Photo cache
+
+Downloaded recipe photos are stored in `/media/preperoni/img` (the `local` media folder) and still served at `/local/preperoni/img/<name>`. `/media` is not part of a Home Assistant backup, so the cache stays out of it; after a restore, run `download_photos` to fill it again. Source photos of photo-imported recipes stay in `/config/www/preperoni/src` and are backed up. Photos left in `/config/www/preperoni/img` by an older version are moved to `/media` once at start, in the background.
 
 ## Entities
 

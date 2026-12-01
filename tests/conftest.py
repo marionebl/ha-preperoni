@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -16,6 +17,12 @@ from pytest_homeassistant_custom_component.common import MockConfigEntry
 @pytest.fixture(autouse=True)
 def _enable(enable_custom_integrations: None) -> None:
     """Allow loading custom_components."""
+
+
+@pytest.fixture(autouse=True)
+def _media(hass: HomeAssistant, tmp_path: Path) -> None:
+    """Photo cache in tmp_path/media (the test hass points media at a shared folder)."""
+    hass.config.media_dirs = {"local": str(tmp_path / "media")}
 
 
 @pytest.fixture

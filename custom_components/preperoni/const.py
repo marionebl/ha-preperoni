@@ -4,9 +4,13 @@ import re
 
 DOMAIN = "preperoni"
 SIGNAL_UPDATE = "preperoni_update"
-# Photos are served by HA at /local/ from /config/www.
-PHOTO_DIR = "www/preperoni/img"
+# The photo cache is re-creatable (download_photos), so it lives in /media,
+# outside the HA backup. The URL stays under /local: the integration registers
+# its own static path for it, which wins over the /config/www resource.
+PHOTO_SUBDIR = "preperoni/img"
 PHOTO_URL = "/local/preperoni/img"
+# Before 0.4.0 the cache was in /config/www; moved to /media at start.
+OLD_PHOTO_DIR = "www/preperoni/img"
 # Source photos of photo-imported recipes: <dir>/<recipe id>/<n>.jpg.
 SOURCE_DIR = "www/preperoni/src"
 SOURCE_URL = "/local/preperoni/src"
