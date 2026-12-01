@@ -18,7 +18,7 @@ async def test_download_photos(
     hass: HomeAssistant, tmp_path: Path, aioclient_mock: AiohttpClientMocker
 ) -> None:
     hass.config.config_dir = str(tmp_path)
-    img_dir = tmp_path / "www/preperoni/img"
+    img_dir = tmp_path / "media/preperoni/img"
     img_dir.mkdir(parents=True)
     (img_dir / "ok1.jpg").write_bytes(b"old")  # exists: must be skipped
 
@@ -59,8 +59,8 @@ async def test_today_uses_local_photo(hass: HomeAssistant, tmp_path: Path) -> No
     from freezegun import freeze_time
 
     hass.config.config_dir = str(tmp_path)
-    (tmp_path / "www/preperoni/img").mkdir(parents=True)
-    (tmp_path / "www/preperoni/img/ok1.jpg").write_bytes(b"IMG")
+    (tmp_path / "media/preperoni/img").mkdir(parents=True)
+    (tmp_path / "media/preperoni/img/ok1.jpg").write_bytes(b"IMG")
     entry = MockConfigEntry(domain=DOMAIN, data={})
     entry.add_to_hass(hass)
     assert await hass.config_entries.async_setup(entry.entry_id)

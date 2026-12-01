@@ -16,13 +16,14 @@ from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.typing import ConfigType
 
 from . import ai
-from .const import APP_URL, DOMAIN, PANEL_MODULE_URL, PANEL_PATH
+from .const import APP_URL, DOMAIN, PANEL_MODULE_URL, PANEL_PATH, PHOTO_URL
 from .cookit import publish_cookit
 from .importer import import_url, kick_jobs
 from .runtime import SAFE_ID, PreperoniConfigEntry, Runtime
 from .store import check_collection
 
 STATIC_KEY = f"{DOMAIN}_static_registered"
+PHOTO_STATIC_KEY = f"{DOMAIN}_photo_static_registered"
 FRONTEND_JS = Path(__file__).parent / "frontend" / "preperoni-panel.js"
 PLATFORMS = [Platform.SENSOR, Platform.IMAGE]
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
@@ -206,6 +207,15 @@ async def async_setup_entry(hass: HomeAssistant, entry: PreperoniConfigEntry) ->
         hass.data[STATIC_KEY] = True
         await hass.http.async_register_static_paths(
             [StaticPathConfig(PANEL_MODULE_URL, str(FRONTEND_JS), cache_headers=False)]
+        )
+    if not hass.data.get(PHOTO_STATIC_KEY):
+        # Longer prefix than the frontend's /local resource, so it wins for photos.
+        # The folder must exist or aiohttp registers nothing.
+        photo_dir = rt.photo_dir
+        await hass.async_add_executor_job(lambda: photo_dir.mkdir(parents=True, exist_ok=True))
+        hass.data[PHOTO_STATIC_KEY] = True
+        await hass.http.async_register_static_paths(
+            [StaticPathConfig(PHOTO_URL, str(photo_dir), True)]
         )
     await panel_custom.async_register_panel(
         hass,

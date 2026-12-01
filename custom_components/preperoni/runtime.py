@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import re
+import shutil
 from pathlib import Path
 from typing import Any
 
@@ -15,7 +16,7 @@ from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.event import async_track_time_change
 
-from .const import PHOTO_DIR, PHOTO_URL, SIGNAL_UPDATE
+from .const import OLD_PHOTO_DIR, PHOTO_SUBDIR, PHOTO_URL, SIGNAL_UPDATE
 from .store import DocStore
 from .views import Snapshot, build_snapshot, scaled_ingredients
 
@@ -64,12 +65,17 @@ class Runtime:
 
     @property
     def photo_dir(self) -> Path:
-        return Path(self.hass.config.path(PHOTO_DIR))
+        media = self.hass.config.media_dirs.get("local") or self.hass.config.path("media")
+        return Path(media) / PHOTO_SUBDIR
 
     async def async_start(self) -> None:
         """Load data, index photos, recompute at midnight."""
         await self.store.async_load()
         self._photo_files = await self.hass.async_add_executor_job(self._scan_photos)
+        if await self.hass.async_add_executor_job(self._old_dir().is_dir):
+            self.entry.async_create_background_task(
+                self.hass, self._move_old_photos(), "preperoni_photo_move"
+            )
         self.snapshot = build_snapshot(self.store)
         self.entry.async_on_unload(
             async_track_time_change(
@@ -80,6 +86,41 @@ class Runtime:
     def _scan_photos(self) -> set[str]:
         d = self.photo_dir
         return {p.name for p in d.iterdir()} if d.is_dir() else set()
+
+    def _old_dir(self) -> Path:
+        return Path(self.hass.config.path(OLD_PHOTO_DIR))
+
+    async def _move_old_photos(self) -> None:
+        """Move the pre-0.4.0 cache from /config/www to the media folder."""
+        moved = await self.hass.async_add_executor_job(self._move_old)
+        if moved:
+            _LOGGER.info("Moved %d recipe photos to %s", moved, self.photo_dir)
+            self.refresh()
+
+    def _move_old(self) -> int:
+        """File by file, so the disk never holds the cache twice. Runs in an executor."""
+        old, new = self._old_dir(), self.photo_dir
+        new.mkdir(parents=True, exist_ok=True)
+        moved = 0
+        for src in sorted(old.iterdir()):
+            if not src.is_file():
+                continue
+            dst = new / src.name
+            if dst.exists():
+                src.unlink()  # the target copy wins
+                continue
+            # /config and /media are different mounts: copy, then delete. Go
+            # through .part so a crash never leaves a truncated photo behind.
+            part = new / f"{src.name}.part"
+            shutil.move(src, part)
+            part.replace(dst)
+            self._photo_files.add(src.name)
+            moved += 1
+        try:
+            old.rmdir()
+        except OSError:
+            _LOGGER.debug("Old photo folder %s is not empty, kept", old)
+        return moved
 
     @callback
     def _midnight(self, _now: Any) -> None:
