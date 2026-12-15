@@ -513,3 +513,26 @@ def test_prep_sig_writes_whole_floats_like_javascript():
     from custom_components.preperoni.ai import prep_sig
 
     assert prep_sig({"portions": 4.0}, {"a": 3.0, "b": 2.5}, ["a", "b"]) == "4|1|3|2.5"
+
+
+async def test_cookit_convert_asks_for_one_weighing_step_per_ingredient(
+    hass: HomeAssistant, setup, ai: FakeAI
+) -> None:
+    await seed_steps(
+        hass,
+        servings=4,
+        ingredients=[
+            {"raw": "1 Zwiebel", "name": "Zwiebel", "quantity": 1, "unit": None},
+            {"raw": "500 ml Brühe", "name": "Brühe", "quantity": 500, "unit": "ml"},
+        ],
+    )
+    ai.reply = {"data": {"native": "normal", "converted": [flat("C")]}}
+    await call(hass, "cookit_convert", {"recipe_id": ID_A})
+
+    prompt = ai.calls[0]["instructions"]
+    # Amounts as written for the recipe's own servings, since the upload keeps those servings.
+    assert "Servings: 4" in prompt
+    assert "- 1 Zwiebel" in prompt and "- 500 ml Brühe" in prompt
+    assert "ONE INGREDIENT PER WEIGHING STEP" in prompt
+    # The old closing line forbade extra steps.
+    assert "Keep the same number of steps" not in prompt
