@@ -364,6 +364,8 @@ NORMAL→COOKIT RULES (must all be obeyed):
   3. REFUSE INSTEAD OF MANGLING. If the dish's core method is oven-baking, grilling, broiling, deep-frying, or any technique that needs >160°C or a dry-heat surface (gratin, roast, casserole, baked pasta, grilled peppers, deep-fried anything), do NOT pretend the Cookit can do it and do NOT downgrade the recipe to a stovetop cream sauce that is no longer the same dish. Set unsuitableForCookit: true, fill in unsuitableReason with one short sentence naming the impossible technique, and return the ORIGINAL normal steps in `converted` with cookitCommand: null on every step.
   4. TIMING / TEXTURE. Every component must land fresh at plating — cook pasta toward the end of the Cookit run, fry garnish last, whip cream just before serving. Do not start anything that will sit and go soggy / cold / deflated.
   5. STRUCTURED COMMANDS. Every step that runs in the Cookit MUST carry a cookitCommand with its program key and canonical options. Manual / parallel-prep / unsuitable-fallback steps set cookitCommand: null.
+  6. ONE INGREDIENT PER WEIGHING STEP. Inside the appliance run, every ingredient that goes into the bowl gets its own step, directly before the step that cooks or processes it. Never add two ingredients in one step. Use program Weighing with targetWeightG for solids, and WeighingVolume with targetVolumeMl and conversionFactor (water and broth 1000, oil 920, milk 1030) for liquids such as water, broth, milk and oil. Take the amount from the ingredient list. Convert spoons, cups and pieces to an estimated weight (e.g. 1 onion = 150 g, 1 garlic clove = 5 g, 1 tbsp oil = 15 ml). For an amount the scale cannot measure (a pinch, 'to taste'), use program FreetextInstruction. Set ingredientNames to only that one ingredient. Write the title in the recipe's language, like '150 g Zwiebel zugeben' for a German recipe.
+  7. ONE ACTION PER STEP. Split a source step that does several things (e.g. 'sweat the onion, add the stock and simmer for 20 min') into one step per appliance program, each with its own weighing steps. Manual prep off the bowl stays as written. Chopping and Pureeing need tool Knife; when the tool changes, add a ToolChange step.
 
 
 COOKIT-NATIVE-TEXT STRUCTURING (apply only when native='cookit' AND input step titles encode appliance parameters in free text — e.g. 'Cookit: Öl erhitzen, 120°C, speed 3, 5 min' or 'Cookit: zwiebel hacken, speed 4, 5 sec'):
@@ -384,12 +386,16 @@ FIELDS:
   * unsuitableReason: one short sentence naming the impossible technique. Required when unsuitableForCookit is true; '' otherwise.
   * converted: the same recipe rewritten in the opposite mode, as one ordered timeline. Length need not match the input.
   * structuredCookitSteps: only in a separate call that asks for it. One entry per input step, same order.
-  * Each step has title, imageUrl (carry over verbatim), ingredientNames (carry over verbatim) and the fields of its cookitCommand (program, userInstruction, targetTemperatureC, speedLevel, durationSec, tool, lidState, measuringCupState, exitCriteria, toolChangeAction, targetWeightG, targetVolumeMl, conversionFactor, hintText, userInstructionDuringOperation). A step with cookitCommand: null has program 'Manual'. Every field is required: write 0 for a number, 'None' for a choice and '' for a text that does not apply. The Cookit ceiling is 160 degrees C.
+  * Each step has title, imageUrl (carry over verbatim), ingredientNames (carry over verbatim, except as rule 6 says) and the fields of its cookitCommand (program, userInstruction, targetTemperatureC, speedLevel, durationSec, tool, lidState, measuringCupState, exitCriteria, toolChangeAction, targetWeightG, targetVolumeMl, conversionFactor, hintText, userInstructionDuringOperation). A step with cookitCommand: null has program 'Manual'. Every field is required: write 0 for a number, 'None' for a choice and '' for a text that does not apply. The Cookit ceiling is 160 degrees C.
 """
 
 
-def cookit_prompt(title: str, steps: list[dict[str, Any]]) -> str:
-    """Ported from buildPrompt in cookit-converter.ts."""
+def cookit_prompt(recipe: dict[str, Any], steps: list[dict[str, Any]]) -> str:
+    """Ported from buildPrompt in cookit-converter.ts, plus the ingredient list for the weighing steps."""
+    # Unscaled amounts: the Cookit upload keeps the recipe's own servings.
+    ingredients = [
+        "- " + _ingredient_line(i, i.get("raw")) for i in recipe.get("ingredients") or [] if isinstance(i, dict)
+    ]
     lines = []
     for i, s in enumerate(steps, 1):
         img = f" [imageUrl: {s['imageUrl']}]" if s.get("imageUrl") else ""
@@ -400,12 +406,16 @@ def cookit_prompt(title: str, steps: list[dict[str, Any]]) -> str:
         [
             COOKIT_RULES,
             COOKIT_FIELDS,
-            f"Recipe title: {title}",
+            f"Recipe title: {recipe.get('title') or 'Recipe'}",
+            f"Servings: {_fmt(recipe['servings']) if _num(recipe.get('servings')) is not None else 'unknown'}",
+            "",
+            "Ingredients:",
+            *ingredients,
             "",
             "Original steps:",
             *lines,
             "",
-            "Classify the mode of these steps and return the same recipe rewritten in the opposite mode. Keep the same number of steps in the same order. Carry imageUrl and ingredientNames through unchanged for each step.",
+            "Classify the mode of these steps and return the same recipe rewritten in the opposite mode, in the same order. For normal to cookit, split the steps as rules 6 and 7 require. Otherwise keep one step per original step. Carry imageUrl through unchanged on steps that keep it.",
         ]
     )
 
@@ -473,7 +483,7 @@ async def cookit_convert(rt: Runtime, recipe_id: str) -> dict[str, Any]:
     steps = original_steps(recipe)
     if not steps:
         raise ServiceValidationError(f"Recipe {recipe_id} has no steps to convert")
-    prompt = cookit_prompt(str(recipe.get("title") or "Recipe"), steps)
+    prompt = cookit_prompt(recipe, steps)
     data = await generate(rt.hass, "Preperoni Cookit conversion", prompt, COOKIT_STRUCTURE)
     native = data.get("native")
     if native not in ("normal", "cookit"):
