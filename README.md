@@ -29,6 +29,7 @@ tombstones so a client can sync with `changes`. The `images` collection is not s
 | `search` | `query`, `tags?`, `limit=20` | `{recipes: [{id, title, servings, ingredients}]}` |
 | `get_recipe` | `recipe_id` | `{recipe}` (adds `photo` when downloaded) |
 | `import_url` | `url`, `dry_run=false` | `{recipe, existing}` (see below) |
+| `cookit_recipes` | `keyword` (`favorite`, `mycookbook`, `myrecipes`; default `favorite`) | `{recipes: [{source_id, title, image_url, url, recipe_id}], total}`; lists the saved Cookit recipes through the add-on (0.3.3 or later). `url` is the canonical link to pass to `import_url`; `recipe_id` is set when that recipe is already imported |
 | `download_photos` | none | starts a background download to `/media/preperoni/img/` (served at `/local/preperoni/img/`) |
 | `prep_guide` | `week` (e.g. `2026-49`) | the guide `{phases, recipeIds, sig, createdAt}`, also written to `guides/<week>` |
 | `cookit_convert` | `recipe_id` | `{cookit_steps, normal_steps, cookit_native, cookit_unsuitable, cookit_unsuitable_reason}`, also merged into `patches/<recipe_id>` |
@@ -46,6 +47,7 @@ Recipe views are computed from `chunks/<n>` (`recipes` list), `patches/<recipe_i
 normalised URL is already known. Otherwise it builds a recipe and, unless `dry_run`,
 stores it as `patches/<id>`. Order of sources:
 
+0. Canonical Cookit links (`https://eu.services.home-connect.com/discover-webapp/recipes/<sourceId>`): no page fetch, the add-on gives the recipe. A recipe with the same `cookit_source_id` counts as existing.
 1. Cookit links (`home-connect.recipes`): the page gives the source id, the Cookit add-on
    (`http://local-cookit:8099/api/recipes/<id>`) gives the recipe. It must be connected.
 2. schema.org JSON-LD `Recipe` on the page (also inside `@graph`).

@@ -80,6 +80,16 @@
           "description": "Return the recipe without saving it."
         }
       }
+    },
+    "cookit_recipes": {
+      "name": "List Cookit recipes",
+      "description": "Lists the saved recipes of a Cookit list through the Cookit add-on, with the id of each one that is already imported. Import one by calling import_url with its url.",
+      "fields": {
+        "keyword": {
+          "name": "List",
+          "description": "favorite, mycookbook or myrecipes. Default: favorite."
+        }
+      }
     }
   }
 }

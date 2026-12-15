@@ -16,9 +16,9 @@ from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.typing import ConfigType
 
 from . import ai
-from .const import APP_URL, DOMAIN, PANEL_MODULE_URL, PANEL_PATH, PHOTO_URL
+from .const import APP_URL, COOKIT_KEYWORDS, DOMAIN, PANEL_MODULE_URL, PANEL_PATH, PHOTO_URL
 from .cookit import publish_cookit
-from .importer import import_url, kick_jobs
+from .importer import cookit_recipes, import_url, kick_jobs
 from .runtime import SAFE_ID, PreperoniConfigEntry, Runtime
 from .store import check_collection
 
@@ -94,6 +94,10 @@ SERVICES: dict[str, tuple[vol.Schema, SupportsResponse]] = {
         ),
         SupportsResponse.ONLY,
     ),
+    "cookit_recipes": (
+        vol.Schema({vol.Optional("keyword", default="favorite"): vol.In(COOKIT_KEYWORDS)}),
+        SupportsResponse.ONLY,
+    ),
     # LLM services (ai_task), see ai.py
     "save_source_photos": (
         vol.Schema(
@@ -163,6 +167,8 @@ async def _handle(call: ServiceCall) -> ServiceResponse:
             return rt.start_photos()
         case "import_url":
             return await import_url(rt, d["url"], d["dry_run"])
+        case "cookit_recipes":
+            return await cookit_recipes(rt, d["keyword"])
         case "save_source_photos":
             return await ai.save_source_photos(call.hass, d["recipe_id"], d["images"])
         case "prep_guide":
