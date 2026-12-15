@@ -19,7 +19,7 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.util import dt as dt_util
 
-from .const import AI_TASK_ENTITY, COOKIT_ADDON_URL, COOKIT_HOST
+from .const import AI_TASK_ENTITY, COOKIT_ADDON_URL, COOKIT_HOST, COOKIT_RECIPE_URL
 from .runtime import Runtime
 
 _LOGGER = logging.getLogger(__name__)
@@ -30,6 +30,8 @@ USER_AGENT = (
     "Chrome/124.0 Safari/537.36"
 )
 AI_TEXT_LIMIT = 30_000
+# Same id shape as the Cookit add-on accepts.
+COOKIT_PAGE = re.compile(re.escape(COOKIT_RECIPE_URL) + r"([A-Za-z0-9-]{1,64})/?(?:[?#].*)?")
 SOURCE_ID = re.compile(
     r"sourceId=([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})"
 )
@@ -351,6 +353,64 @@ async def _cookit_detail(hass: HomeAssistant, source_id: str) -> dict[str, Any]:
         raise HomeAssistantError(f"Cannot reach the Cookit add-on: {err}") from err
 
 
+async def cookit_recipes(rt: Runtime, keyword: str) -> dict[str, Any]:
+    """The saved Cookit recipes of a list, with the id of each one already imported."""
+    session = async_get_clientsession(rt.hass)
+    try:
+        async with session.get(
+            f"{COOKIT_ADDON_URL}/api/recipe-list", params={"keyword": keyword}, timeout=FETCH_TIMEOUT
+        ) as resp:
+            if resp.status == 401:
+                raise HomeAssistantError(
+                    "The Cookit add-on is not connected. Connect it in the add-on, then try again."
+                )
+            if resp.status == 404:
+                raise HomeAssistantError("Update the Cookit add-on to 0.3.3 or later.")
+            if resp.status != 200:
+                raise HomeAssistantError(f"The Cookit add-on returned HTTP {resp.status}")
+            body: dict[str, Any] = await resp.json()
+    except (aiohttp.ClientError, asyncio.TimeoutError) as err:
+        raise HomeAssistantError(f"Cannot reach the Cookit add-on: {err}") from err
+
+    removed = (rt.store.data("state", "overlay") or {}).get("removed") or {}
+    by_source: dict[str, str] = {}
+    by_url: dict[str, str] = {}
+    for r in rt.snapshot.recipes.values():
+        if removed.get(r["id"]):
+            continue
+        if r.get("cookit_source_id"):
+            by_source.setdefault(str(r["cookit_source_id"]), r["id"])
+        if r.get("url"):
+            by_url.setdefault(normalize_url(str(r["url"])), r["id"])
+    recipes = []
+    for p in body.get("recipes") or []:
+        sid = p.get("id")
+        if not isinstance(sid, str):
+            continue
+        url = f"{COOKIT_RECIPE_URL}{sid}"
+        recipes.append(
+            {
+                "source_id": sid,
+                "title": p.get("title"),
+                "image_url": _preview_image(p),
+                "url": url,
+                "recipe_id": by_source.get(sid) or by_url.get(normalize_url(url)),
+            }
+        )
+    return {"recipes": recipes, "total": body.get("total", len(recipes))}
+
+
+def _preview_image(preview: dict[str, Any]) -> str | None:
+    # The preview's image field name is not documented, so try the likely ones.
+    for key in ("previewImage", "image", "imageUrl"):
+        value = preview.get(key)
+        if isinstance(value, dict):
+            value = value.get("url")
+        if isinstance(value, str) and value:
+            return value
+    return None
+
+
 async def _from_ai(hass: HomeAssistant, url: str, html: str) -> dict[str, Any]:
     text = _page(html).text[:AI_TEXT_LIMIT]
     if not hass.services.has_service("ai_task", "generate_data"):
@@ -411,21 +471,31 @@ def normalize_url(url: str) -> str:
 async def import_url(rt: Runtime, url: str, dry_run: bool) -> dict[str, Any]:
     """Import a recipe; returns {recipe, existing}."""
     key = normalize_url(url)
+    page_id = m.group(1) if (m := COOKIT_PAGE.fullmatch(url.strip())) else None
     removed = (rt.store.data("state", "overlay") or {}).get("removed") or {}
     for r in rt.snapshot.recipes.values():
-        if r.get("url") and normalize_url(str(r["url"])) == key and not removed.get(r["id"]):
+        if removed.get(r["id"]):
+            continue
+        if (r.get("url") and normalize_url(str(r["url"])) == key) or (
+            page_id and r.get("cookit_source_id") == page_id
+        ):
             return {"recipe": r, "existing": True}
 
     hass = rt.hass
     extra: dict[str, Any] = {}
-    html = await _get_text(hass, url, "the page")
-    if urlsplit(url).hostname == COOKIT_HOST:
+    if page_id:
+        # The id is in the URL, so the add-on alone is enough: no page fetch.
+        raw = map_cookit(await _cookit_detail(hass, page_id))
+        extra = {"cookit_native": raw.pop("cookit_native"), "cookit_source_id": page_id}
+    elif urlsplit(url).hostname == COOKIT_HOST:
+        html = await _get_text(hass, url, "the page")
         m = SOURCE_ID.search(html)
         if not m:
             raise HomeAssistantError("The Cookit page has no source id")
         raw = map_cookit(await _cookit_detail(hass, m.group(1)))
         extra = {"cookit_native": raw.pop("cookit_native"), "cookit_source_id": m.group(1)}
     else:
+        html = await _get_text(hass, url, "the page")
         raw = _from_json_ld(html) or await _from_ai(hass, url, html)
 
     now = dt_util.utcnow().isoformat()

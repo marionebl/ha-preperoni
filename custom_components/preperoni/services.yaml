@@ -37,6 +37,9 @@ import_url:
   fields:
     url: {required: true, example: "https://example.com/recipe", selector: {text: }}
     dry_run: {selector: {boolean: }}
+cookit_recipes:
+  fields:
+    keyword: {selector: {select: {options: [favorite, mycookbook, myrecipes]}}}
 save_source_photos:
   fields:
     recipe_id: {required: true, selector: {text: }}

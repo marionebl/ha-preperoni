@@ -20,6 +20,9 @@ SEGMENT = re.compile(r"^[A-Za-z0-9_\-.~:@+]{1,200}$")
 # Cookit add-on (marionebl/cookit-addon); tests mock this base URL.
 COOKIT_ADDON_URL = "http://local-cookit:8099"
 COOKIT_HOST = "home-connect.recipes"
+# A real page of the Home Connect discover web app; the id is the Cookit source id.
+COOKIT_RECIPE_URL = "https://eu.services.home-connect.com/discover-webapp/recipes/"
+COOKIT_KEYWORDS = ["favorite", "mycookbook", "myrecipes"]
 # Every LLM call goes through ai_task.generate_data on this entity.
 AI_TASK_ENTITY = "ai_task.home_claude_ai_task"
 # Sidebar panel: the web app in an iframe, signed in via the HA frontend token.
