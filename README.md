@@ -34,6 +34,7 @@ tombstones so a client can sync with `changes`. The `images` collection is not s
 | `prep_guide` | `week` (e.g. `2026-49`) | the guide `{phases, recipeIds, sig, createdAt}`, also written to `guides/<week>` |
 | `cookit_convert` | `recipe_id` | `{cookit_steps, normal_steps, cookit_native, cookit_unsuitable, cookit_unsuitable_reason}`, also merged into `patches/<recipe_id>` |
 | `publish_cookit` | `recipe_id`, `unpublish=false` | `{sourceId, deeplink}` (`{}` when unpublishing); uploads through the Cookit add-on and stores `cookit_ugr` in `patches/<recipe_id>`; an already published recipe is returned without a new upload |
+| `cook_step` | `action` (`next`, `back`, `repeat`, `start`, `stop`), `recipe_id`, `mode`, `step` (start only) | `{recipe_id, recipe_title, mode, step, number, total, text, speech}`; moves the shared cook session `state/cook` (`by: voice`); `sensor.preperoni_cook_step` shows `3/12` or `idle`. While a session runs and the recipe is published to Cookit, the add-on's `/api/state` is read every 10 s (up to 30 min without a matching program) and its step moves the session |
 | `parse_photo` | `kind` (`recipe`), `images` (1 to 4 base64 JPEG strings, 4 MB each) | recipe fields; writes nothing |
 
 Recipe views are computed from `chunks/<n>` (`recipes` list), `patches/<recipe_id>`

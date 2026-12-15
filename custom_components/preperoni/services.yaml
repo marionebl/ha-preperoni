@@ -56,6 +56,12 @@ publish_cookit:
   fields:
     recipe_id: {required: true, selector: {text: }}
     unpublish: {selector: {boolean: }}
+cook_step:
+  fields:
+    action: {required: true, selector: {select: {options: [next, back, repeat, start, stop]}}}
+    recipe_id: {selector: {text: }}
+    mode: {selector: {select: {options: [normal, cookit]}}}
+    step: {selector: {number: {min: 0, mode: box}}}
 parse_photo:
   fields:
     kind: {required: true, selector: {select: {options: [recipe]}}}

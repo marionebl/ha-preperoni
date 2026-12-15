@@ -9,6 +9,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
+from .cook import view as cook_view
 from .const import DOMAIN, SIGNAL_UPDATE
 from .runtime import PreperoniConfigEntry, Runtime
 
@@ -108,10 +109,29 @@ class TodaySensor(PreperoniEntity, SensorEntity):
         }
 
 
+class CookStepSensor(PreperoniEntity, SensorEntity):
+    """Current cook step as "3/12", or "idle"."""
+
+    _unrecorded_attributes = frozenset({"text"})
+
+    def __init__(self, rt: Runtime) -> None:
+        super().__init__(rt, "cook_step", "Preperoni cook step")
+
+    @property
+    def native_value(self) -> str:
+        v = cook_view(self.rt)
+        return f"{v['number']}/{v['total']}" if v else "idle"
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        v = cook_view(self.rt) or {}
+        return {k: v.get(k) for k in ("recipe_id", "recipe_title", "mode", "number", "total", "text")}
+
+
 async def async_setup_entry(
     hass: HomeAssistant,
     entry: PreperoniConfigEntry,
     async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
     rt = entry.runtime_data
-    async_add_entities([RecipesSensor(rt), WeekSensor(rt), TodaySensor(rt)])
+    async_add_entities([RecipesSensor(rt), WeekSensor(rt), TodaySensor(rt), CookStepSensor(rt)])

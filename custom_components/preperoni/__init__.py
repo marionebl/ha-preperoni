@@ -13,10 +13,12 @@ from homeassistant.components.http import StaticPathConfig
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant, ServiceCall, ServiceResponse, SupportsResponse
 from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.helpers.typing import ConfigType
 
 from . import ai
 from .const import APP_URL, COOKIT_KEYWORDS, DOMAIN, PANEL_MODULE_URL, PANEL_PATH, PHOTO_URL
+from .cook import CookitFollow, FOLLOW_INTERVAL, cook_step
 from .cookit import publish_cookit
 from .importer import cookit_recipes, import_url, kick_jobs
 from .runtime import SAFE_ID, PreperoniConfigEntry, Runtime
@@ -125,6 +127,17 @@ SERVICES: dict[str, tuple[vol.Schema, SupportsResponse]] = {
         ),
         SupportsResponse.OPTIONAL,
     ),
+    "cook_step": (
+        vol.Schema(
+            {
+                vol.Required("action"): vol.In(["next", "back", "repeat", "start", "stop"]),
+                vol.Optional("recipe_id"): cv.string,
+                vol.Optional("mode"): vol.In(["normal", "cookit"]),
+                vol.Optional("step"): vol.All(int, vol.Range(min=0)),
+            }
+        ),
+        SupportsResponse.OPTIONAL,
+    ),
     "parse_photo": (
         vol.Schema(
             {
@@ -177,6 +190,8 @@ async def _handle(call: ServiceCall) -> ServiceResponse:
             return await ai.cookit_convert(rt, d["recipe_id"])
         case "publish_cookit":
             return await publish_cookit(rt, d["recipe_id"], d["unpublish"])
+        case "cook_step":
+            return await cook_step(rt, d)
         case "parse_photo":
             return await ai.parse_photo(call.hass, d["kind"], d["images"])
     if call.service == "doc_set":
@@ -207,6 +222,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: PreperoniConfigEntry) ->
     await rt.async_start()
     entry.runtime_data = rt
     kick_jobs(rt)  # jobs left pending by a restart
+    entry.async_on_unload(
+        async_track_time_interval(hass, CookitFollow(rt).tick, FOLLOW_INTERVAL)
+    )
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     # Static paths cannot be removed; register once per run, not per reload.
     if not hass.data.get(STATIC_KEY):
