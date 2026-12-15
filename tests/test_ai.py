@@ -130,8 +130,7 @@ def optional_count(schema: Any) -> int:
 
 @pytest.mark.parametrize(
     "name",
-    ["PREP_STRUCTURE", "COOKIT_STRUCTURE", "COOKIT_TEXT_STRUCTURE", "PHOTO_RECIPE_STRUCTURE",
-     "FRIDGE_STRUCTURE", "INVENTORY_STRUCTURE"],
+    ["PREP_STRUCTURE", "COOKIT_STRUCTURE", "COOKIT_TEXT_STRUCTURE", "PHOTO_RECIPE_STRUCTURE"],
 )
 def test_structures_stay_under_the_anthropic_optional_limit(name: str) -> None:
     # The API rejects schemas with more than 24 optional parameters.
@@ -470,34 +469,10 @@ async def test_parse_photo_recipe(hass: HomeAssistant, setup, ai: FakeAI, tmp_pa
     assert (await call(hass, "doc_get", {"path": "x/y"}))["rev"] == rev
 
 
-async def test_parse_photo_fridge_and_inventory(hass: HomeAssistant, setup, ai: FakeAI, tmp_path: Path) -> None:
-    ai.reply = {"data": {"items": [{"de": "Sahne", "en": "cream"}, {"de": "", "en": ""}]}}
-    res = await call(hass, "parse_photo", {"kind": "fridge", "images": [b64()]})
-    assert res == {"items": [{"de": "Sahne", "en": "cream"}]}
-    assert "fridge" in ai.calls[-1]["instructions"]
-
-    ai.reply = {
-        "data": {
-            "items": [
-                {"name": "Milch", "q": 500, "u": "ml", "note": "halb voll", "days": 3, "leftover": False},
-                {"name": "Suppe", "q": 2, "u": "stk"},
-                {"name": "", "q": 1, "u": "g"},
-            ]
-        }
-    }
-    res = await call(hass, "parse_photo", {"kind": "inventory", "images": [b64()]})
-    assert res["items"] == [
-        {"name": "Milch", "q": 500, "u": "ml", "note": "halb voll", "days": 3, "leftover": False},
-        {"name": "Suppe", "q": 2, "u": "stk", "note": "", "days": None, "leftover": False},
-    ]
-    assert "German pack sizes" in ai.calls[-1]["instructions"]
-    assert tmp_files(tmp_path) == []
-
-
 async def test_parse_photo_cleans_up_on_error(hass: HomeAssistant, setup, ai: FakeAI, tmp_path: Path) -> None:
     ai.reply = HomeAssistantError("boom")
     with pytest.raises(HomeAssistantError, match="boom"):
-        await call(hass, "parse_photo", {"kind": "fridge", "images": [b64(), b64()]})
+        await call(hass, "parse_photo", {"kind": "recipe", "images": [b64(), b64()]})
     assert len(ai.files_seen[0]) == 2
     assert tmp_files(tmp_path) == []
 
@@ -506,8 +481,8 @@ async def test_parse_photo_falls_back_to_config_media(hass: HomeAssistant, setup
     hass.config.media_dirs = {}
     media = Path(hass.config.path("media"))
     ai.media_dir = media
-    ai.reply = {"data": {"items": []}}
-    await call(hass, "parse_photo", {"kind": "fridge", "images": [b64()]})
+    ai.reply = {"data": {"title": "Pancakes"}}
+    await call(hass, "parse_photo", {"kind": "recipe", "images": [b64()]})
     assert ai.files_seen[0] == [JPEG]
     assert not list((media / "preperoni" / "tmp").iterdir())
 
@@ -518,6 +493,8 @@ async def test_parse_photo_falls_back_to_config_media(hass: HomeAssistant, setup
         ({"kind": "recipe", "images": []}, "at least 1"),
         ({"kind": "recipe", "images": ["QQ=="] * 5}, "at most 4"),
         ({"kind": "soup", "images": ["QQ=="]}, "must be one of"),
+        ({"kind": "fridge", "images": ["QQ=="]}, "must be one of"),
+        ({"kind": "inventory", "images": ["QQ=="]}, "must be one of"),
         ({"kind": "recipe", "images": ["not base64!!"]}, "base64"),
         ({"kind": "recipe", "images": [base64.b64encode(b"GIF89a....").decode()]}, "JPEG"),
         ({"kind": "recipe", "images": [base64.b64encode(JPEG + b"0" * 4_200_000).decode()]}, "4 MB"),

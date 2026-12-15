@@ -26,7 +26,7 @@ MAX_IMAGES = 4
 MAX_IMAGE_BYTES = 4 * 1024 * 1024
 PHOTO_SUBDIR = ("preperoni", "tmp")
 COOKIT_MAX_TEMPERATURE_C = 160
-PHOTO_KINDS = ("recipe", "fridge", "inventory")
+PHOTO_KINDS = ("recipe",)
 
 
 # ai_task structure helpers. A field is {"selector": ..., "required": bool}.
@@ -534,104 +534,33 @@ PHOTO_RECIPE_PROMPT = (
     "Extract the recipe shown in the attached photos."
 )
 
-# Both prompts come from the artifact (the fridge and inventory photo features).
-FRIDGE_STRUCTURE = {"items": _objects({"de": _text(required=True), "en": _text(required=True)}, required=True)}
-
-FRIDGE_PROMPT = (
-    "These photos show the inside of a home fridge (possibly several shelves). "
-    "List every food item or ingredient you can identify, including leftovers in containers if recognisable. "
-    "Ignore drinks unless they are cooking ingredients (milk, cream). "
-    "For each item, de is the German and en the English generic ingredient name "
-    '(e.g. {"de":"Sahne","en":"cream"}). No brands.'
-)
-
-INVENTORY_STRUCTURE = {
-    "items": _objects(
-        {
-            "name": _text(required=True),
-            "q": _number(required=True),
-            "u": _choice(["g", "ml", "stk"], required=True),
-            "note": _text(),
-            "days": _number(),
-            "leftover": _bool(),
-        },
-        required=True,
-    )
-}
-
-INVENTORY_PROMPT = (
-    "These photos show the inside of a family's fridge, pantry or freezer (possibly several shelves or drawers of it). "
-    "List every food item or cooking ingredient you can identify, including leftovers in containers if recognisable. "
-    "Ignore non-food items. For each, estimate how much is still there for the whole visible amount: "
-    "count pieces for eggs, fruit, vegetables and things sold by the piece; "
-    "use grams for cheese, meat, sausage, butter, bread and dry goods; "
-    "millilitres for milk, cream, juice and other liquids. "
-    "Estimate package contents from typical German pack sizes "
-    "(e.g. a 1 l milk carton that looks half full is 500 ml; a 250 g butter block cut in half is 125 g). "
-    "Merge duplicates of the same product. "
-    "Also estimate in how many days each perishable item will be spoiled or past its best, "
-    "from its type and how it looks (opened packs, wilting, ripeness); leave days out for shelf-stable items. "
-    "leftover is true for home-cooked dishes or leftovers in containers (soup, curry, pasta). "
-    "name is the German product name; be specific (e.g. \"Salami\" and \"Mortadella\" rather than \"Aufschnitt\", "
-    "\"Butterk\u00e4se\" rather than \"Schnittk\u00e4se\") whenever the package or look allows it; "
-    "otherwise use a generic name without brand. "
-    'note is at most 4 words about what you saw (e.g. "Packung halb voll"), or "".'
-)
-
 PHOTO_SETUP: dict[str, tuple[str, str, dict[str, Any]]] = {
     "recipe": ("Preperoni recipe photo", PHOTO_RECIPE_PROMPT, PHOTO_RECIPE_STRUCTURE),
-    "fridge": ("Preperoni fridge photo", FRIDGE_PROMPT, FRIDGE_STRUCTURE),
-    "inventory": ("Preperoni inventory photo", INVENTORY_PROMPT, INVENTORY_STRUCTURE),
 }
 
 
-def clean_photo(kind: str, data: dict[str, Any]) -> dict[str, Any]:
+def clean_photo(data: dict[str, Any]) -> dict[str, Any]:
     """Shape the model output like the page expects."""
-    if kind == "recipe":
-        title = data.get("title")
-        if not isinstance(title, str) or not title:
-            raise HomeAssistantError("AI task found no recipe title in the photos")
-        steps = [
-            {
-                "title": s["text"],
-                "imageUrl": None,
-                "ingredientNames": _strings(s.get("ingredientNames")),
-                "cookitCommand": None,
-            }
-            for s in data.get("steps") or []
-            if isinstance(s, dict) and isinstance(s.get("text"), str)
-        ]
-        return {
-            "title": title,
-            "ingredients": _strings(data.get("ingredients")),
-            "servings": _num(data.get("servings")),
-            "activeTimeMin": _num(data.get("activeTimeMin")),
-            "totalTimeMin": _num(data.get("totalTimeMin")),
-            "steps": steps,
+    title = data.get("title")
+    if not isinstance(title, str) or not title:
+        raise HomeAssistantError("AI task found no recipe title in the photos")
+    steps = [
+        {
+            "title": s["text"],
+            "imageUrl": None,
+            "ingredientNames": _strings(s.get("ingredientNames")),
+            "cookitCommand": None,
         }
-    items = [i for i in data.get("items") or [] if isinstance(i, dict)]
-    if kind == "fridge":
-        return {
-            "items": [
-                {"de": str(i.get("de") or ""), "en": str(i.get("en") or "")}
-                for i in items
-                if i.get("de") or i.get("en")
-            ]
-        }
+        for s in data.get("steps") or []
+        if isinstance(s, dict) and isinstance(s.get("text"), str)
+    ]
     return {
-        "items": [
-            {
-                "name": i["name"],
-                "q": i["q"],
-                "u": i["u"],
-                "note": i["note"] if isinstance(i.get("note"), str) else "",
-                "days": _num(i.get("days")),
-                "leftover": i.get("leftover") is True,
-            }
-            for i in items
-            if isinstance(i.get("name"), str) and i["name"]
-            and _num(i.get("q")) is not None and i.get("u") in ("g", "ml", "stk")
-        ]
+        "title": title,
+        "ingredients": _strings(data.get("ingredients")),
+        "servings": _num(data.get("servings")),
+        "activeTimeMin": _num(data.get("activeTimeMin")),
+        "totalTimeMin": _num(data.get("totalTimeMin")),
+        "steps": steps,
     }
 
 
@@ -698,7 +627,7 @@ async def parse_photo(hass: HomeAssistant, kind: str, images: list[str]) -> dict
         data = await generate(hass, name, prompt, structure, attachments)
     finally:
         await hass.async_add_executor_job(_remove_all, paths)
-    return clean_photo(kind, data)
+    return clean_photo(data)
 
 
 def _save_sources(folder: Path, images: list[str]) -> int:
