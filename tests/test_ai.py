@@ -536,3 +536,32 @@ async def test_cookit_convert_asks_for_one_weighing_step_per_ingredient(
     assert "ONE INGREDIENT PER WEIGHING STEP" in prompt
     # The old closing line forbade extra steps.
     assert "Keep the same number of steps" not in prompt
+
+
+async def test_cookit_convert_keeps_during_text_only_for_a_parallel_task(
+    hass: HomeAssistant, setup, ai: FakeAI
+) -> None:
+    await seed_steps(hass)
+    sweat = {"program": "Sweating", "userInstruction": "Zwiebel und Erbsen andünsten", "durationSec": 330}
+    stew = {"program": "Stewing", "userInstruction": "Suppe köcheln lassen", "durationSec": 600}
+    ai.reply = {
+        "data": {
+            "native": "normal",
+            "converted": [
+                # Restates the step: the Cookit shows it twice, so it goes.
+                flat("Zwiebel und Erbsen andünsten", sweat,
+                     userInstructionDuringOperation="Zwiebel und Erbsen 5–6 Min. andünsten"),
+                flat("Suppe ca. 10 Min. köcheln lassen", stew,
+                     userInstructionDuringOperation="Suppe ca. 10 Min. köcheln"),
+                # A task for the cook while the bowl runs stays.
+                flat("Suppe köcheln lassen", stew,
+                     userInstructionDuringOperation="Währenddessen Brot in Scheiben schneiden"),
+            ],
+        }
+    }
+    res = await call(hass, "cookit_convert", {"recipe_id": ID_A})
+
+    during = [s["cookitCommand"].get("userInstructionDuringOperation") for s in res["cookit_steps"]]
+    assert during == [None, None, "Währenddessen Brot in Scheiben schneiden"]
+    rules = ai.calls[0]["instructions"]
+    assert "userInstructionDuringOperation" in rules and "never restate" in rules.lower()
