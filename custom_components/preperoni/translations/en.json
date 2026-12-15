@@ -90,6 +90,28 @@
           "description": "favorite, mycookbook or myrecipes. Default: favorite."
         }
       }
+    },
+    "cook_step": {
+      "name": "Cook step",
+      "description": "Moves the shared cook session (state/cook) and returns the current step with a sentence to speak.",
+      "fields": {
+        "action": {
+          "name": "Action",
+          "description": "next, back, repeat, start or stop."
+        },
+        "recipe_id": {
+          "name": "Recipe",
+          "description": "Id of the recipe to cook (start only)."
+        },
+        "mode": {
+          "name": "Mode",
+          "description": "Steps to use (start only). Default: cookit for a recipe published to Cookit with Cookit steps, else normal."
+        },
+        "step": {
+          "name": "Step",
+          "description": "0-based step to start at (start only)."
+        }
+      }
     }
   }
 }

@@ -39,6 +39,28 @@
         }
       }
     },
+    "cook_step": {
+      "name": "Cook step",
+      "description": "Moves the shared cook session (state/cook) and returns the current step with a sentence to speak.",
+      "fields": {
+        "action": {
+          "name": "Action",
+          "description": "next, back, repeat, start or stop."
+        },
+        "recipe_id": {
+          "name": "Recipe",
+          "description": "Id of the recipe to cook (start only)."
+        },
+        "mode": {
+          "name": "Mode",
+          "description": "Steps to use (start only). Default: cookit for a recipe published to Cookit with Cookit steps, else normal."
+        },
+        "step": {
+          "name": "Step",
+          "description": "0-based step to start at (start only)."
+        }
+      }
+    },
     "publish_cookit": {
       "name": "Publish to Cookit",
       "description": "Sends a recipe to Bosch Cookit through the Cookit add-on and stores the result in patches/<recipe_id> as cookit_ugr. A recipe that is already published is returned as it is.",
