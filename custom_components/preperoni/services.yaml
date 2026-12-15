@@ -55,5 +55,5 @@ publish_cookit:
     unpublish: {selector: {boolean: }}
 parse_photo:
   fields:
-    kind: {required: true, selector: {select: {options: [recipe, fridge, inventory]}}}
+    kind: {required: true, selector: {select: {options: [recipe]}}}
     images: {required: true, selector: {object: }}

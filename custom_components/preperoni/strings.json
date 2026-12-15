@@ -55,11 +55,11 @@
     },
     "parse_photo": {
       "name": "Parse photo",
-      "description": "Reads a recipe, the fridge or the inventory from up to 4 photos with ai_task. Returns the result and stores nothing.",
+      "description": "Reads a recipe from up to 4 photos with ai_task. Returns the result and stores nothing.",
       "fields": {
         "kind": {
           "name": "Kind",
-          "description": "recipe, fridge or inventory."
+          "description": "Only recipe."
         },
         "images": {
           "name": "Images",
