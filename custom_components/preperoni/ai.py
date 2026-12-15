@@ -5,6 +5,7 @@ from __future__ import annotations
 import base64
 import binascii
 import logging
+import re
 import uuid
 from pathlib import Path
 from typing import Any
@@ -366,6 +367,7 @@ NORMAL→COOKIT RULES (must all be obeyed):
   5. STRUCTURED COMMANDS. Every step that runs in the Cookit MUST carry a cookitCommand with its program key and canonical options. Manual / parallel-prep / unsuitable-fallback steps set cookitCommand: null.
   6. ONE INGREDIENT PER WEIGHING STEP. Inside the appliance run, every ingredient that goes into the bowl gets its own step, directly before the step that cooks or processes it. Never add two ingredients in one step. Use program Weighing with targetWeightG for solids, and WeighingVolume with targetVolumeMl and conversionFactor (water and broth 1000, oil 920, milk 1030) for liquids such as water, broth, milk and oil. Take the amount from the ingredient list. Convert spoons, cups and pieces to an estimated weight (e.g. 1 onion = 150 g, 1 garlic clove = 5 g, 1 tbsp oil = 15 ml). For an amount the scale cannot measure (a pinch, 'to taste'), use program FreetextInstruction. Set ingredientNames to only that one ingredient. Write the title in the recipe's language, like '150 g Zwiebel zugeben' for a German recipe.
   7. ONE ACTION PER STEP. Split a source step that does several things (e.g. 'sweat the onion, add the stock and simmer for 20 min') into one step per appliance program, each with its own weighing steps. Manual prep off the bowl stays as written. Chopping and Pureeing need tool Knife; when the tool changes, add a ToolChange step.
+  8. WHILE IT RUNS. userInstructionDuringOperation is shown while a timed program runs. Fill it only with an off-bowl task the cook can do in that time, such as cutting bread or cooking pasta in a separate pot, and then do not repeat that task as a separate step. Never restate the step itself, its time or its program (e.g. not 'Suppe 10 Min. köcheln' on a Stewing step). When there is no such task, write ''.
 
 
 COOKIT-NATIVE-TEXT STRUCTURING (apply only when native='cookit' AND input step titles encode appliance parameters in free text — e.g. 'Cookit: Öl erhitzen, 120°C, speed 3, 5 min' or 'Cookit: zwiebel hacken, speed 4, 5 sec'):
@@ -439,12 +441,21 @@ def original_steps(recipe: dict[str, Any]) -> list[dict[str, Any]]:
     return out
 
 
+def _words(text: Any) -> set[str]:
+    # Words of 3 letters or less are numbers, units and fillers ("10", "Min", "ca", "und").
+    return {w for w in re.findall(r"[^\W\d_]+", text.lower()) if len(w) > 3} if isinstance(text, str) else set()
+
+
 def _command(s: dict[str, Any]) -> dict[str, Any] | None:
     """The cookitCommand of a flat AI step, without unset values. Program Manual means none."""
     if s.get("program") in (None, "", "Manual"):
         return None
     cmd = {k: s[k] for k in COOKIT_COMMAND_FIELDS if s.get(k) not in (None, 0, "", "None")}
     cmd.setdefault("userInstruction", s.get("title"))
+    # The Cookit shows this text below the step, so a restated step appears twice.
+    during = _words(cmd.get("userInstructionDuringOperation"))
+    if during and during <= _words(s.get("title")) | _words(cmd["userInstruction"]):
+        del cmd["userInstructionDuringOperation"]
     return cmd
 
 
