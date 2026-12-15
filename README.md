@@ -42,6 +42,42 @@ Recipe views are computed from `chunks/<n>` (`recipes` list), `patches/<recipe_i
 `state/overlay` (`liked`, `removed`, `servings`, `prefs.portions`). Plans come from
 `plans/<year>-<week>`; today's choice from `state/today`.
 
+### Cook steps by voice (Assist and Siri)
+
+Add this automation in HA. It answers in Assist with the new step.
+
+```yaml
+alias: "Preperoni: cook steps by voice"
+mode: queued
+triggers:
+  - trigger: conversation
+    command: ["nächster Schritt", "weiter", "next step"]
+    id: next
+  - trigger: conversation
+    command: ["Schritt zurück", "vorheriger Schritt", "previous step"]
+    id: back
+  - trigger: conversation
+    command: ["Schritt wiederholen", "welcher Schritt", "repeat step"]
+    id: repeat
+actions:
+  - if:
+      - condition: state
+        entity_id: sensor.preperoni_cook_step
+        state: idle
+    then:
+      - set_conversation_response: "Gerade wird kein Rezept gekocht."
+    else:
+      - action: preperoni.cook_step
+        data:
+          action: "{{ trigger.id }}"
+        response_variable: result
+      - set_conversation_response: "{{ result.speech }}"
+```
+
+Siri: in the Shortcuts app, make a shortcut named "Nächster Schritt" with the
+Home Assistant action "Assist" and the text "nächster Schritt", then "Speak Text"
+with the Assist result. Do the same for "Schritt zurück" and "Schritt wiederholen".
+
 ## Recipe import
 
 `import_url` returns the existing recipe (`existing: true`, nothing written) when the
