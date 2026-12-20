@@ -670,7 +670,7 @@ async def save_source_photos(hass: HomeAssistant, recipe_id: str, images: list[s
     return {"urls": [f"{SOURCE_URL}/{recipe_id}/{n}.jpg" for n in range(count)]}
 
 
-async def chat(hass: HomeAssistant, kind: str, context: dict[str, Any]) -> dict[str, Any]:
+def chat_request(kind: str, context: dict[str, Any]) -> tuple[str, dict[str, Any]]:
     structure = {"reply": _text(required=True)}
     if kind == "plan":
         structure["recipeIds"] = _text(multiple=True)
@@ -699,4 +699,8 @@ async def chat(hass: HomeAssistant, kind: str, context: dict[str, Any]) -> dict[
         "Revise the pending draft on follow-up. "
         + task + "\n" + json.dumps(context, ensure_ascii=False, separators=(",", ":"))
     )
-    return await generate(hass, "Preperoni chat", prompt, structure)
+    return prompt, structure
+
+
+async def chat(hass: HomeAssistant, kind: str, context: dict[str, Any]) -> dict[str, Any]:
+    return await generate(hass, "Preperoni chat", *chat_request(kind, context))

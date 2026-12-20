@@ -8,7 +8,7 @@ import voluptuous as vol
 
 from pathlib import Path
 
-from homeassistant.components import frontend, panel_custom
+from homeassistant.components import frontend, panel_custom, websocket_api
 from homeassistant.components.http import StaticPathConfig
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant, ServiceCall, ServiceResponse, SupportsResponse
@@ -16,6 +16,7 @@ from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.typing import ConfigType
 
 from . import ai
+from .chat_stream import subscribe_chat
 from .const import APP_URL, COOKIT_KEYWORDS, DOMAIN, PANEL_MODULE_URL, PANEL_PATH, PHOTO_URL
 from .cookit import publish_cookit
 from .importer import cookit_recipes, import_url, kick_jobs
@@ -203,6 +204,7 @@ async def _handle(call: ServiceCall) -> ServiceResponse:
 
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     """Register services (stay available while the entry reloads)."""
+    websocket_api.async_register_command(hass, subscribe_chat)
     for name, (schema, response) in SERVICES.items():
         hass.services.async_register(
             DOMAIN, name, _handle, schema=schema, supports_response=response
