@@ -565,3 +565,17 @@ async def test_cookit_convert_keeps_during_text_only_for_a_parallel_task(
     assert during == [None, None, "Währenddessen Brot in Scheiben schneiden"]
     rules = ai.calls[0]["instructions"]
     assert "userInstructionDuringOperation" in rules and "never restate" in rules.lower()
+
+
+@pytest.mark.parametrize("kind", ["plan", "recipe"])
+async def test_chat(hass: HomeAssistant, setup, ai: FakeAI, kind: str) -> None:
+    ai.reply = {"data": {"reply": "Try roast potatoes."}}
+    result = await call(hass, "chat", {"kind": kind, "context": {"user": "Christmas dinner"}})
+    assert result == ai.reply["data"]
+    request = ai.calls[0]
+    assert "Christmas dinner" in request["instructions"]
+    assert "reply" in request["structure"]
+    assert ("recipeIds" in request["structure"]) == (kind == "plan")
+    assert ("ingredients" in request["structure"]) == (kind == "recipe")
+    for field in request["structure"].values():
+        STRUCTURE_FIELD_SCHEMA(field)

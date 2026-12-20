@@ -44,6 +44,10 @@ save_source_photos:
   fields:
     recipe_id: {required: true, selector: {text: }}
     images: {required: true, selector: {object: }}
+chat:
+  fields:
+    kind: {required: true, selector: {select: {options: [plan, recipe]}}}
+    context: {required: true, selector: {object: }}
 prep_guide:
   fields:
     week: {required: true, example: "2026-49", selector: {text: }}
