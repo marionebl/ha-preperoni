@@ -108,6 +108,13 @@ SERVICES: dict[str, tuple[vol.Schema, SupportsResponse]] = {
         ),
         SupportsResponse.ONLY,
     ),
+    "chat": (
+        vol.Schema({
+            vol.Required("kind"): vol.In(["plan", "recipe"]),
+            vol.Required("context"): dict,
+        }),
+        SupportsResponse.ONLY,
+    ),
     "prep_guide": (
         vol.Schema(
             {
@@ -171,6 +178,8 @@ async def _handle(call: ServiceCall) -> ServiceResponse:
             return await cookit_recipes(rt, d["keyword"])
         case "save_source_photos":
             return await ai.save_source_photos(call.hass, d["recipe_id"], d["images"])
+        case "chat":
+            return await ai.chat(call.hass, d["kind"], d["context"])
         case "prep_guide":
             return await ai.prep_guide(rt, d["week"], d.get("recipe_ids"), d.get("cookit"))
         case "cookit_convert":

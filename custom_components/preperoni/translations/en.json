@@ -11,6 +11,14 @@
     }
   },
   "services": {
+    "chat": {
+      "name": "Plan and recipe chat",
+      "description": "Answers a question or proposes an edit for review.",
+      "fields": {
+        "kind": {"name": "Type", "description": "Select a plan or a recipe."},
+        "context": {"name": "Context", "description": "Supply the request and current data."}
+      }
+    },
     "prep_guide": {
       "name": "Prep guide",
       "description": "Writes a batch prep guide for a week's plan to guides/<week> with ai_task, and returns it.",
