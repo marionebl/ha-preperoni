@@ -54,6 +54,10 @@ stores it as `patches/<id>`. Order of sources:
 3. Otherwise `ai_task.generate_data` on `ai_task.home_claude_ai_task` reads the page text.
 ### LLM services
 
+The WebSocket command `preperoni/chat` accepts `kind` and `context`. Each subscriber receives only the text fragments from its own AI task.
+The client previews complete items as they arrive. The final `result` event supplies the full edit for validation.
+An unsubscribe cancels the request. The `preperoni.chat` service still returns a single response.
+
 `prep_guide`, `cookit_convert` and `parse_photo` call `ai_task.generate_data` on
 `ai_task.home_claude_ai_task` (Anthropic integration). They fail with an error when that
 entity is missing or the call fails. `parse_photo` saves the images briefly to
