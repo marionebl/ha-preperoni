@@ -30,6 +30,7 @@ tombstones so a client can sync with `changes`. The `images` collection is not s
 | `get_recipe` | `recipe_id` | `{recipe}` (adds `photo` when downloaded) |
 | `import_url` | `url`, `dry_run=false` | `{recipe, existing}` (see below) |
 | `cookit_recipes` | `keyword` (`favorite`, `mycookbook`, `myrecipes`; default `favorite`) | `{recipes: [{source_id, title, image_url, url, recipe_id}], total}`; lists the saved Cookit recipes through the add-on (0.3.3 or later). `url` is the canonical link to pass to `import_url`; `recipe_id` is set when that recipe is already imported |
+| `device_link` | none | `{path}`: the address of the read-only recipe document for the e-ink apps. The path holds a secret: whoever has it can read the recipes and the week, and nothing else |
 | `download_photos` | none | starts a background download to `/media/preperoni/img/` (served at `/local/preperoni/img/`) |
 | `prep_guide` | `week` (e.g. `2026-49`) | the guide `{phases, recipeIds, sig, createdAt}`, also written to `guides/<week>` |
 | `cookit_convert` | `recipe_id` | `{cookit_steps, normal_steps, cookit_native, cookit_unsuitable, cookit_unsuitable_reason}`, also merged into `patches/<recipe_id>` |
