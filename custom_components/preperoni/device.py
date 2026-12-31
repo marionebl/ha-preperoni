@@ -28,7 +28,7 @@ from homeassistant.util import dt as dt_util
 from . import ai
 from .const import DOMAIN
 from .cookit import publish_cookit, settings
-from .ink import Changed, answer, undo
+from .ink import Changed, answer, read, undo
 from .runtime import Runtime
 from .views import raw_servings
 
@@ -285,6 +285,34 @@ class InkView(HomeAssistantView):
         return response
 
 
+class TextView(HomeAssistantView):
+    """Turns handwriting into typed text for a text field."""
+
+    url = URL + "/text"
+    name = "api:preperoni:device:text"
+    requires_auth = False
+
+    async def post(self, request: web.Request, secret: str) -> web.Response:
+        _runtime(request, secret)
+        page = bytearray()
+        async for chunk in request.content.iter_chunked(65536):
+            page += chunk
+            if len(page) > MAX_PAGE:
+                raise web.HTTPRequestEntityTooLarge(max_size=MAX_PAGE, actual_size=len(page))
+        if not page.startswith(b"\x89PNG\r\n\x1a\n"):
+            raise web.HTTPBadRequest
+        hass = request.app[KEY_HASS]
+        try:
+            # One at a time, as in InkView.
+            async with hass.data.setdefault(WRITING_LOCK, asyncio.Lock()):
+                return self.json({"text": await read(hass, bytes(page))})
+        except Exception as err:  # noqa: BLE001 - the tablet needs an answer
+            _LOGGER.log(
+                logging.WARNING if isinstance(err, (HomeAssistantError, TimeoutError)) else logging.ERROR,
+                "The handwriting could not be read", exc_info=err)
+            return self.json({"error": "The handwriting could not be read."}, status_code=502)
+
+
 class UndoView(HomeAssistantView):
     """Takes back the last edit that handwriting made."""
 
@@ -321,4 +349,4 @@ class CookitView(HomeAssistantView):
             return self.json({"error": str(err) or "Home Assistant took too long."}, status_code=502)
 
 
-VIEWS = (DeviceView, PictureView, InkView, UndoView, CookitView)
+VIEWS = (DeviceView, PictureView, InkView, TextView, UndoView, CookitView)
