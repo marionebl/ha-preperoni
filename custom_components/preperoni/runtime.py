@@ -62,6 +62,8 @@ class Runtime:
         # Import jobs run one at a time; `jobs` holds their tasks by job id.
         self.job_lock = asyncio.Lock()
         self.jobs: dict[str, asyncio.Task[None]] = {}
+        # Per recipe: what was written on an e-ink tablet, and the last edit.
+        self.ink: dict[str, dict[str, Any]] = {}
 
     @property
     def photo_dir(self) -> Path:

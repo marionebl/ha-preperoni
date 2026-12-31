@@ -19,7 +19,7 @@ from . import ai
 from .chat_stream import subscribe_chat
 from .const import APP_URL, COOKIT_KEYWORDS, DOMAIN, PANEL_MODULE_URL, PANEL_PATH, PHOTO_URL
 from .cookit import publish_cookit
-from .device import DeviceView, device_path
+from .device import VIEWS, device_path
 from .importer import cookit_recipes, import_url, kick_jobs
 from .runtime import SAFE_ID, PreperoniConfigEntry, Runtime
 from .store import check_collection
@@ -209,7 +209,8 @@ async def _handle(call: ServiceCall) -> ServiceResponse:
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     """Register services (stay available while the entry reloads)."""
     websocket_api.async_register_command(hass, subscribe_chat)
-    hass.http.register_view(DeviceView())
+    for view in VIEWS:
+        hass.http.register_view(view())
     for name, (schema, response) in SERVICES.items():
         hass.services.async_register(
             DOMAIN, name, _handle, schema=schema, supports_response=response

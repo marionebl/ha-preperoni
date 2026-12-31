@@ -1,30 +1,44 @@
-"""One read-only document with all recipes, for the e-ink apps.
+"""The recipes, their pictures and handwriting on them, for the e-ink apps.
 
-A device has no Home Assistant login. A secret in the address opens this
-document and nothing else.
+A device has no Home Assistant login. A secret in the address opens these
+routes and nothing else.
 """
 
 from __future__ import annotations
 
+import asyncio
+import hashlib
 import hmac
+import io
+import json
+import logging
 import secrets
 from typing import Any
 
-from aiohttp import hdrs, web
+from aiohttp import ClientError, hdrs, web
+from PIL import Image, ImageOps
 
 from homeassistant.components.http import KEY_HASS, HomeAssistantView
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.util import dt as dt_util
 
 from .const import DOMAIN
+from .ink import Changed, answer, undo
 from .runtime import Runtime
 from .views import raw_servings
 
 URL = "/api/preperoni/device/{secret}"
 KEY_SECRET = "device_secret"
 # Raise it when the shape changes, so that devices fetch again.
-FORMAT = 1
+FORMAT = 2
+MAX_PAGE = 2 * 1024 * 1024
+MAX_SIDE = 1200
+WRITING_LOCK = f"{DOMAIN}_writing"
+
+_LOGGER = logging.getLogger(__name__)
 
 
 def device_path(hass: HomeAssistant, entry: ConfigEntry) -> str:
@@ -45,11 +59,26 @@ def _base_servings(recipe: dict[str, Any], servings: Any) -> int | float:
     return servings if isinstance(servings, (int, float)) and servings > 0 else 2
 
 
-def _steps(recipe: dict[str, Any]) -> list[str]:
-    titles = [
-        s.get("title") if isinstance(s, dict) else s for s in recipe.get("steps") or []
+def _key(source: str) -> str:
+    return hashlib.sha256(source.encode()).hexdigest()[:16]
+
+
+def _web(url: Any) -> str | None:
+    return url if isinstance(url, str) and url.startswith(("http://", "https://")) else None
+
+
+def _steps(recipe: dict[str, Any]) -> list[dict[str, Any]]:
+    steps = [s if isinstance(s, dict) else {"title": s} for s in recipe.get("steps") or []]
+    return [
+        {"title": s["title"], "image": _key(url) if (url := _web(s.get("imageUrl"))) else None}
+        for s in steps
+        if isinstance(s.get("title"), str) and s["title"].strip()
     ]
-    return [t for t in titles if isinstance(t, str) and t.strip()]
+
+
+def _cover(rt: Runtime, recipe: dict[str, Any]) -> str | None:
+    """The address of the photo, or the id when only a file on this server exists."""
+    return _web(recipe.get("image_url")) or (recipe["id"] if rt.photo_url(recipe["id"]) else None)
 
 
 def build_document(rt: Runtime) -> dict[str, Any]:
@@ -76,6 +105,7 @@ def build_document(rt: Runtime) -> dict[str, Any]:
                 for i in r.get("ingredients") or []
             ],
             "steps": _steps(r),
+            "image": _key(cover) if (cover := _cover(rt, r)) else None,
         }
         for rid, r in snap.recipes.items()
         if not removed.get(rid)
@@ -93,6 +123,52 @@ def build_document(rt: Runtime) -> dict[str, Any]:
     }
 
 
+async def _picture(hass: HomeAssistant, rt: Runtime, recipe: dict[str, Any], key: str) -> bytes | None:
+    """The original of a picture of this recipe."""
+    cover = _cover(rt, recipe)
+    if cover and _key(cover) == key and rt.photo_url(recipe["id"]):
+        return await hass.async_add_executor_job((rt.photo_dir / f"{recipe['id']}.jpg").read_bytes)
+    urls = [cover, *(s.get("imageUrl") for s in recipe.get("steps") or [] if isinstance(s, dict))]
+    url = next((u for u in map(_web, urls) if u and _key(u) == key), None)
+    if not url:
+        return None
+    async with asyncio.timeout(30), async_get_clientsession(hass).get(url) as resp:
+        resp.raise_for_status()
+        return await resp.read()
+
+
+def _for_paper(body: bytes, size: tuple[int, int]) -> bytes:
+    """Cropped to the size, in the 16 grays of e-ink, as a PNG."""
+    with Image.open(io.BytesIO(body)) as image:
+        image.draft("RGB", size)
+        picture = ImageOps.exif_transpose(image)
+        if picture.has_transparency_data:
+            picture = picture.convert("RGBA")
+            picture = Image.alpha_composite(Image.new("RGBA", picture.size, "white"), picture)
+        gray = ImageOps.autocontrast(ImageOps.fit(picture.convert("RGB"), size).convert("L"), cutoff=1)
+    grays = Image.new("P", (1, 1))
+    grays.putpalette([v * 17 for v in range(16) for _ in range(3)])
+    out = io.BytesIO()
+    gray.convert("RGB").quantize(palette=grays, dither=Image.Dither.FLOYDSTEINBERG).save(out, "PNG", bits=4)
+    return out.getvalue()
+
+
+def _runtime(request: web.Request, secret: str) -> Runtime:
+    """The recipes behind the secret, or 404."""
+    for entry in request.app[KEY_HASS].config_entries.async_loaded_entries(DOMAIN):
+        expected = entry.data.get(KEY_SECRET)
+        if expected and hmac.compare_digest(secret.encode(), expected.encode()):
+            return entry.runtime_data
+    raise web.HTTPNotFound
+
+
+def _recipe(rt: Runtime, recipe_id: str) -> dict[str, Any]:
+    recipe = rt.snapshot.recipes.get(recipe_id)
+    if recipe is None:
+        raise web.HTTPNotFound
+    return recipe
+
+
 class DeviceView(HomeAssistantView):
     """Serves the document to whoever knows the secret."""
 
@@ -101,14 +177,7 @@ class DeviceView(HomeAssistantView):
     requires_auth = False
 
     async def get(self, request: web.Request, secret: str) -> web.Response:
-        hass = request.app[KEY_HASS]
-        for entry in hass.config_entries.async_loaded_entries(DOMAIN):
-            expected = entry.data.get(KEY_SECRET)
-            if expected and hmac.compare_digest(secret.encode(), expected.encode()):
-                return self._answer(request, entry.runtime_data)
-        return web.Response(status=404)
-
-    def _answer(self, request: web.Request, rt: Runtime) -> web.Response:
+        rt = _runtime(request, secret)
         # "Today" and the week change with the date, without a new revision.
         tag = f'"{FORMAT}-{rt.store.rev}-{dt_util.now().date().isoformat()}"'
         headers = {hdrs.ETAG: tag, hdrs.CACHE_CONTROL: "private, no-cache"}
@@ -117,3 +186,99 @@ class DeviceView(HomeAssistantView):
         response = self.json(build_document(rt), headers=headers)
         response.enable_compression()
         return response
+
+
+class PictureView(HomeAssistantView):
+    """A photo of a recipe or of a step, ready for an e-ink screen."""
+
+    url = URL + "/picture/{recipe_id}/{key}"
+    name = "api:preperoni:device:picture"
+    requires_auth = False
+
+    async def get(self, request: web.Request, secret: str, recipe_id: str, key: str) -> web.Response:
+        rt = _runtime(request, secret)
+        recipe = _recipe(rt, recipe_id)
+        try:
+            width, height = (int(request.query[side]) for side in ("w", "h"))
+        except (KeyError, ValueError):
+            raise web.HTTPBadRequest from None
+        if not (0 < width <= MAX_SIDE and 0 < height <= MAX_SIDE):
+            raise web.HTTPBadRequest
+        hass = request.app[KEY_HASS]
+        try:
+            body = await _picture(hass, rt, recipe, key)
+            if body is None:
+                return web.Response(status=404)
+            png = await hass.async_add_executor_job(_for_paper, body, (width, height))
+        except (ClientError, TimeoutError, OSError, ValueError, Image.DecompressionBombError) as err:
+            _LOGGER.debug("Picture %s of %s failed: %s", key, recipe_id, err)
+            return web.Response(status=502)
+        return web.Response(body=png, content_type="image/png")
+
+
+class InkView(HomeAssistantView):
+    """The agent reads a page with handwriting. The answer is one JSON object a line."""
+
+    url = URL + "/ink/{recipe_id}"
+    name = "api:preperoni:device:ink"
+    requires_auth = False
+
+    async def post(self, request: web.Request, secret: str, recipe_id: str) -> web.StreamResponse:
+        rt = _runtime(request, secret)
+        recipe = _recipe(rt, recipe_id)
+        page = bytearray()
+        async for chunk in request.content.iter_chunked(65536):
+            page += chunk
+            if len(page) > MAX_PAGE:
+                raise web.HTTPRequestEntityTooLarge(max_size=MAX_PAGE, actual_size=len(page))
+        if not page.startswith(b"\x89PNG\r\n\x1a\n"):
+            raise web.HTTPBadRequest
+        hass = request.app[KEY_HASS]
+        base = _base_servings(recipe, raw_servings(rt.store).get(recipe_id))
+        try:
+            shown = float(request.query.get("portions", base))
+        except ValueError:
+            raise web.HTTPBadRequest from None
+
+        response = web.StreamResponse(headers={hdrs.CONTENT_TYPE: "application/x-ndjson"})
+        await response.prepare(request)
+        sends: list[asyncio.Task[None]] = []
+
+        def line(event: dict[str, Any]) -> bytes:
+            return json.dumps(event, ensure_ascii=False).encode() + b"\n"
+
+        def say(reply: str) -> None:
+            sends.append(hass.async_create_task(response.write(line({"reply": reply}))))
+
+        # One at a time: a secret that leaks must not start many AI tasks.
+        lock = hass.data.setdefault(WRITING_LOCK, asyncio.Lock())
+        try:
+            async with lock:
+                event = {"result": await answer(hass, rt, recipe_id, bytes(page), shown, base, say)}
+        except Changed as err:
+            event = {"error": str(err)}
+        except Exception as err:  # noqa: BLE001 - the tablet needs an answer
+            _LOGGER.log(
+                logging.WARNING if isinstance(err, (HomeAssistantError, TimeoutError)) else logging.ERROR,
+                "The agent could not answer the handwriting", exc_info=err)
+            event = {"error": "The agent could not answer. Please try again."}
+        await asyncio.gather(*sends)
+        await response.write(line(event))
+        await response.write_eof()
+        return response
+
+
+class UndoView(HomeAssistantView):
+    """Takes back the last edit that handwriting made."""
+
+    url = URL + "/undo/{recipe_id}"
+    name = "api:preperoni:device:undo"
+    requires_auth = False
+
+    async def post(self, request: web.Request, secret: str, recipe_id: str) -> web.Response:
+        rt = _runtime(request, secret)
+        _recipe(rt, recipe_id)
+        return web.Response(status=204 if undo(rt, recipe_id) else 409)
+
+
+VIEWS = (DeviceView, PictureView, InkView, UndoView)
