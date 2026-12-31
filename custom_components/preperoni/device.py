@@ -25,7 +25,9 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.util import dt as dt_util
 
+from . import ai
 from .const import DOMAIN
+from .cookit import publish_cookit, settings
 from .ink import Changed, answer, undo
 from .runtime import Runtime
 from .views import raw_servings
@@ -33,7 +35,7 @@ from .views import raw_servings
 URL = "/api/preperoni/device/{secret}"
 KEY_SECRET = "device_secret"
 # Raise it when the shape changes, so that devices fetch again.
-FORMAT = 2
+FORMAT = 3
 MAX_PAGE = 2 * 1024 * 1024
 MAX_SIDE = 1200
 WRITING_LOCK = f"{DOMAIN}_writing"
@@ -67,13 +69,26 @@ def _web(url: Any) -> str | None:
     return url if isinstance(url, str) and url.startswith(("http://", "https://")) else None
 
 
-def _steps(recipe: dict[str, Any]) -> list[dict[str, Any]]:
-    steps = [s if isinstance(s, dict) else {"title": s} for s in recipe.get("steps") or []]
+def _steps(raw: Any) -> list[dict[str, Any]]:
+    steps = [s if isinstance(s, dict) else {"title": s} for s in raw or []]
     return [
-        {"title": s["title"], "image": _key(url) if (url := _web(s.get("imageUrl"))) else None}
+        {
+            "title": s["title"],
+            "image": _key(url) if (url := _web(s.get("imageUrl"))) else None,
+            "settings": settings(s.get("cookitCommand")),
+        }
         for s in steps
         if isinstance(s.get("title"), str) and s["title"].strip()
     ]
+
+
+def _cookit(recipe: dict[str, Any]) -> dict[str, Any] | None:
+    """The steps for the Cookit, or why it cannot cook this. None: not converted yet."""
+    if recipe.get("cookit_unsuitable"):
+        reason = recipe.get("cookit_unsuitable_reason") or "The Cookit cannot cook this recipe."
+        return {"steps": [], "unsuitable": reason}
+    steps = _steps(recipe.get("cookit_steps"))
+    return {"steps": steps, "unsuitable": None} if steps else None
 
 
 def _cover(rt: Runtime, recipe: dict[str, Any]) -> str | None:
@@ -104,7 +119,8 @@ def build_document(rt: Runtime) -> dict[str, Any]:
                 }
                 for i in r.get("ingredients") or []
             ],
-            "steps": _steps(r),
+            "steps": _steps(r.get("normal_steps") or r.get("steps")),
+            "cookit": _cookit(r),
             "image": _key(cover) if (cover := _cover(rt, r)) else None,
         }
         for rid, r in snap.recipes.items()
@@ -128,7 +144,8 @@ async def _picture(hass: HomeAssistant, rt: Runtime, recipe: dict[str, Any], key
     cover = _cover(rt, recipe)
     if cover and _key(cover) == key and rt.photo_url(recipe["id"]):
         return await hass.async_add_executor_job((rt.photo_dir / f"{recipe['id']}.jpg").read_bytes)
-    urls = [cover, *(s.get("imageUrl") for s in recipe.get("steps") or [] if isinstance(s, dict))]
+    steps = [s for kind in ("steps", "normal_steps", "cookit_steps") for s in recipe.get(kind) or []]
+    urls = [cover, *(s.get("imageUrl") for s in steps if isinstance(s, dict))]
     url = next((u for u in map(_web, urls) if u and _key(u) == key), None)
     if not url:
         return None
@@ -281,4 +298,27 @@ class UndoView(HomeAssistantView):
         return web.Response(status=204 if undo(rt, recipe_id) else 409)
 
 
-VIEWS = (DeviceView, PictureView, InkView, UndoView)
+class CookitView(HomeAssistantView):
+    """Writes the steps for the Cookit, or uploads the recipe to its cloud."""
+
+    url = URL + "/cookit/{recipe_id}/{action:convert|send}"
+    name = "api:preperoni:device:cookit"
+    requires_auth = False
+
+    async def post(self, request: web.Request, secret: str, recipe_id: str, action: str) -> web.Response:
+        rt = _runtime(request, secret)
+        _recipe(rt, recipe_id)
+        try:
+            # One at a time, as in InkView.
+            async with request.app[KEY_HASS].data.setdefault(WRITING_LOCK, asyncio.Lock()):
+                if action == "convert":
+                    await ai.cookit_convert(rt, recipe_id)
+                    cookit = _cookit(_recipe(rt, recipe_id)) or {}
+                    return self.json({"unsuitable": cookit.get("unsuitable")})
+                return self.json({"link": (await publish_cookit(rt, recipe_id, False))["deeplink"]})
+        except (HomeAssistantError, TimeoutError) as err:
+            _LOGGER.warning("Cookit %s of %s failed: %s", action, recipe_id, err)
+            return self.json({"error": str(err) or "Home Assistant took too long."}, status_code=502)
+
+
+VIEWS = (DeviceView, PictureView, InkView, UndoView, CookitView)

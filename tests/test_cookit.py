@@ -51,6 +51,22 @@ async def test_publish_again_returns_stored(
     assert aioclient_mock.call_count == 1
 
 
+async def test_a_changed_recipe_replaces_its_upload(
+    hass: HomeAssistant, setup: Any, aioclient_mock: AiohttpClientMocker
+) -> None:
+    await seed(hass)
+    aioclient_mock.post(PUBLISH, json={"sourceId": SOURCE_ID, "deeplink": LINK})
+    await publish(hass)
+    await call(hass, "doc_update", {"path": "patches/r1", "data": {"cookit_steps": [{"title": "New"}]}})
+    aioclient_mock.clear_requests()
+    aioclient_mock.post(PUBLISH, json={"sourceId": "new", "deeplink": "new-link"})
+    aioclient_mock.delete(f"{PUBLISH}/{SOURCE_ID}", status=404)  # already gone in the Cookit cloud
+    assert await publish(hass) == {"sourceId": "new", "deeplink": "new-link"}
+    assert [c[0] for c in aioclient_mock.mock_calls] == ["POST", "DELETE"]
+    assert (await publish(hass))["sourceId"] == "new"
+    assert aioclient_mock.call_count == 2
+
+
 async def test_unpublish(
     hass: HomeAssistant, setup: Any, aioclient_mock: AiohttpClientMocker
 ) -> None:
