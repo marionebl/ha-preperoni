@@ -36,6 +36,8 @@ RULES = (
     "Write the reply first. It is written on the page by hand, so use at most 25 words, "
     "plain text and no lists. For an edit say in one short sentence what you change. "
     "You cannot change the week plan; say so when asked. "
+    "The page may show a translation. Return an edited recipe in the languages of the recipe text below, "
+    "not in the language of the page. "
 )
 
 READ = (

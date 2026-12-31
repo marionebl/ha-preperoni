@@ -25,7 +25,7 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.util import dt as dt_util
 
-from . import ai
+from . import ai, texts
 from .const import DOMAIN
 from .cookit import publish_cookit, settings
 from .ink import Changed, answer, read, undo
@@ -35,7 +35,7 @@ from .views import raw_servings
 URL = "/api/preperoni/device/{secret}"
 KEY_SECRET = "device_secret"
 # Raise it when the shape changes, so that devices fetch again.
-FORMAT = 3
+FORMAT = 4
 MAX_PAGE = 2 * 1024 * 1024
 MAX_SIDE = 1200
 WRITING_LOCK = f"{DOMAIN}_writing"
@@ -69,13 +69,13 @@ def _web(url: Any) -> str | None:
     return url if isinstance(url, str) and url.startswith(("http://", "https://")) else None
 
 
-def _steps(raw: Any) -> list[dict[str, Any]]:
+def _steps(raw: Any, language: str = "en") -> list[dict[str, Any]]:
     steps = [s if isinstance(s, dict) else {"title": s} for s in raw or []]
     return [
         {
             "title": s["title"],
             "image": _key(url) if (url := _web(s.get("imageUrl"))) else None,
-            "settings": settings(s.get("cookitCommand")),
+            "settings": settings(s.get("cookitCommand"), language),
         }
         for s in steps
         if isinstance(s.get("title"), str) and s["title"].strip()
@@ -96,6 +96,43 @@ def _cover(rt: Runtime, recipe: dict[str, Any]) -> str | None:
     return _web(recipe.get("image_url")) or (recipe["id"] if rt.photo_url(recipe["id"]) else None)
 
 
+def _texts(rt: Runtime, raw: dict[str, Any], recipe: dict[str, Any]) -> dict[str, Any]:
+    """Both languages with the settings of the Cookit. `texts` is None until the recipe is translated."""
+    language, both = texts.stored(rt, recipe)
+    if both:
+        both = {
+            lang: {**text, "cookit": [
+                {"title": title, "settings": step["settings"]}
+                for title, step in zip(text["cookit"], _steps(raw.get("cookit_steps"), lang), strict=False)
+            ]}
+            for lang, text in both.items()
+        }
+    return {"language": language, "texts": both}
+
+
+def _build(rt: Runtime, rid: str, r: dict[str, Any], portions: Any, servings: Any) -> dict[str, Any]:
+    recipe = {
+        "id": rid,
+        "title": r.get("title") or "Untitled",
+        "minutes": r.get("total_time_min") or r.get("active_time_min"),
+        "base": _base_servings(r, servings),
+        "portions": portions,
+        "tags": r.get("tags") or [],
+        "ingredients": [
+            {
+                "name": i.get("name") or i.get("raw") or "",
+                "quantity": i.get("quantity"),
+                "unit": i.get("unit"),
+            }
+            for i in r.get("ingredients") or []
+        ],
+        "steps": _steps(r.get("normal_steps") or r.get("steps")),
+        "cookit": _cookit(r),
+        "image": _key(cover) if (cover := _cover(rt, r)) else None,
+    }
+    return {**recipe, **_texts(rt, r, recipe)}
+
+
 def build_document(rt: Runtime) -> dict[str, Any]:
     """Recipes, this week and today."""
     snap = rt.snapshot
@@ -104,25 +141,7 @@ def build_document(rt: Runtime) -> dict[str, Any]:
     wanted = overlay.get("servings") or {}
     written = raw_servings(rt.store)
     recipes = [
-        {
-            "id": rid,
-            "title": r.get("title") or "Untitled",
-            "minutes": r.get("total_time_min") or r.get("active_time_min"),
-            "base": _base_servings(r, written.get(rid)),
-            "portions": wanted.get(rid) or snap.portions,
-            "tags": r.get("tags") or [],
-            "ingredients": [
-                {
-                    "name": i.get("name") or i.get("raw") or "",
-                    "quantity": i.get("quantity"),
-                    "unit": i.get("unit"),
-                }
-                for i in r.get("ingredients") or []
-            ],
-            "steps": _steps(r.get("normal_steps") or r.get("steps")),
-            "cookit": _cookit(r),
-            "image": _key(cover) if (cover := _cover(rt, r)) else None,
-        }
+        _build(rt, rid, r, wanted.get(rid) or snap.portions, written.get(rid))
         for rid, r in snap.recipes.items()
         if not removed.get(rid)
     ]
@@ -137,6 +156,12 @@ def build_document(rt: Runtime) -> dict[str, Any]:
         ],
         "recipes": recipes,
     }
+
+
+def _translate_week(rt: Runtime) -> None:
+    snap = rt.snapshot
+    ids = dict.fromkeys([snap.today_id, *(e.id for e in snap.entries if not e.status)])
+    texts.translate_week(rt, [_build(rt, i, snap.recipes[i], None, None) for i in ids if i in snap.recipes])
 
 
 async def _picture(hass: HomeAssistant, rt: Runtime, recipe: dict[str, Any], key: str) -> bytes | None:
@@ -195,6 +220,7 @@ class DeviceView(HomeAssistantView):
 
     async def get(self, request: web.Request, secret: str) -> web.Response:
         rt = _runtime(request, secret)
+        _translate_week(rt)
         # "Today" and the week change with the date, without a new revision.
         tag = f'"{FORMAT}-{rt.store.rev}-{dt_util.now().date().isoformat()}"'
         headers = {hdrs.ETAG: tag, hdrs.CACHE_CONTROL: "private, no-cache"}
@@ -349,4 +375,22 @@ class CookitView(HomeAssistantView):
             return self.json({"error": str(err) or "Home Assistant took too long."}, status_code=502)
 
 
-VIEWS = (DeviceView, PictureView, InkView, TextView, UndoView, CookitView)
+class TranslateView(HomeAssistantView):
+    """Translates a recipe. The next document has it in both languages."""
+
+    url = URL + "/translate/{recipe_id}"
+    name = "api:preperoni:device:translate"
+    requires_auth = False
+
+    async def post(self, request: web.Request, secret: str, recipe_id: str) -> web.Response:
+        rt = _runtime(request, secret)
+        recipe = _build(rt, recipe_id, _recipe(rt, recipe_id), None, None)
+        try:
+            await texts.translate(rt, recipe)
+        except (HomeAssistantError, TimeoutError) as err:
+            _LOGGER.warning("Translation of %s failed: %s", recipe_id, err)
+            return self.json({"error": str(err) or "Home Assistant took too long."}, status_code=502)
+        return self.json({})
+
+
+VIEWS = (DeviceView, PictureView, InkView, TextView, UndoView, CookitView, TranslateView)
