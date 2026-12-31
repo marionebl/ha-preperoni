@@ -60,6 +60,19 @@ def build_recipes(store: DocStore) -> dict[str, dict[str, Any]]:
     return out
 
 
+def raw_servings(store: DocStore) -> dict[str, Any]:
+    """Servings as imported. `build_recipes` replaces them with the wanted servings."""
+    out: dict[str, Any] = {}
+    for _, doc in sorted(store.collection("chunks").items()):
+        for recipe in doc["data"].get("recipes") or []:
+            if isinstance(recipe, dict) and recipe.get("id"):
+                out[recipe["id"]] = recipe.get("servings")
+    for doc_id, doc in store.collection("patches").items():
+        if "servings" in doc["data"]:
+            out[doc_id] = doc["data"]["servings"]
+    return out
+
+
 def portions(store: DocStore) -> int | float:
     """Household size."""
     prefs = (store.data("state", "overlay") or {}).get("prefs") or {}
