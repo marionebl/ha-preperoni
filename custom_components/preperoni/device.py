@@ -86,10 +86,9 @@ def _cookit(recipe: dict[str, Any]) -> dict[str, Any] | None:
     """The steps for the Cookit, or why it cannot cook this. None: not converted yet."""
     if recipe.get("cookit_unsuitable"):
         reason = recipe.get("cookit_unsuitable_reason") or "The Cookit cannot cook this recipe."
-        return {"steps": [], "unsuitable": reason, "link": None}
+        return {"steps": [], "unsuitable": reason}
     steps = _steps(recipe.get("cookit_steps"))
-    link = (recipe.get("cookit_ugr") or {}).get("deeplink")
-    return {"steps": steps, "unsuitable": None, "link": link} if steps else None
+    return {"steps": steps, "unsuitable": None} if steps else None
 
 
 def _cover(rt: Runtime, recipe: dict[str, Any]) -> str | None:
@@ -314,7 +313,8 @@ class CookitView(HomeAssistantView):
             async with request.app[KEY_HASS].data.setdefault(WRITING_LOCK, asyncio.Lock()):
                 if action == "convert":
                     await ai.cookit_convert(rt, recipe_id)
-                    return self.json({})
+                    cookit = _cookit(_recipe(rt, recipe_id)) or {}
+                    return self.json({"unsuitable": cookit.get("unsuitable")})
                 return self.json({"link": (await publish_cookit(rt, recipe_id, False))["deeplink"]})
         except (HomeAssistantError, TimeoutError) as err:
             _LOGGER.warning("Cookit %s of %s failed: %s", action, recipe_id, err)

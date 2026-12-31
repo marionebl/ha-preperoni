@@ -52,7 +52,7 @@ recipes and the week, and can edit a recipe through the AI task. The path opens 
 | `GET <path>` | all recipes, the week and today; `ETag` and gzip |
 | `GET <path>/picture/<recipe_id>/<key>?w=&h=` | the photo of a recipe or a step, cropped to the size, in 16 grays (PNG) |
 | `POST <path>/ink/<recipe_id>?portions=` | body: a PNG of the page with new handwriting in black. One JSON object a line: `{reply}` as soon as it is written, then `{result: {reply, changed}}` or `{error}`. An edit is saved to `patches/<recipe_id>`, as in the recipe chat of the web app |
-| `POST <path>/cookit/<recipe_id>/convert` | writes the steps for the Cookit (`cookit_convert`): `{}`, or 502 with `{error}` |
+| `POST <path>/cookit/<recipe_id>/convert` | writes the steps for the Cookit (`cookit_convert`): `{unsuitable}` (a reason or null), or 502 with `{error}` |
 | `POST <path>/cookit/<recipe_id>/send` | uploads the recipe (`publish_cookit`): `{link}`, or 502 with `{error}` |
 | `POST <path>/undo/<recipe_id>` | takes back the last edit (204), or 409 when there is none or a newer edit exists |
 

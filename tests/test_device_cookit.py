@@ -30,12 +30,11 @@ async def shown(client, path: str) -> dict:
 
 
 async def test_steps_with_the_settings_of_the_machine(hass: HomeAssistant, setup, hass_client_no_auth) -> None:
-    path = await seed(hass, cookit_steps=STEPS, normal_steps=[{"title": "Cook in a pan."}],
-                      cookit_ugr={"sourceId": "s", "deeplink": "homeconnect://openRecipe?sourceId=s"})
+    path = await seed(hass, cookit_steps=STEPS, normal_steps=[{"title": "Cook in a pan."}])
     client = await hass_client_no_auth()
     r = await shown(client, path)
     assert [s["title"] for s in r["steps"]] == ["Cook in a pan."]
-    assert r["cookit"]["unsuitable"] is None and r["cookit"]["link"] == "homeconnect://openRecipe?sourceId=s"
+    assert r["cookit"]["unsuitable"] is None
     assert [s["settings"] for s in r["cookit"]["steps"]] == [
         ["200 g"], ["Add knife"],
         ["130 °C", "5 min", "Speed 3", "Stirrer", "Lid closed", "Cup out"], ["5 s", "Speed 4.5"], []]
@@ -49,11 +48,11 @@ async def test_steps_with_the_settings_of_the_machine(hass: HomeAssistant, setup
 async def test_a_dish_that_the_cookit_cannot_cook(hass: HomeAssistant, setup, hass_client_no_auth) -> None:
     path = await seed(hass, cookit_steps=[{"title": "Bake"}], cookit_unsuitable=1, cookit_unsuitable_reason="Needs an oven.")
     r = await shown(await hass_client_no_auth(), path)
-    assert r["cookit"] == {"steps": [], "unsuitable": "Needs an oven.", "link": None}
+    assert r["cookit"] == {"steps": [], "unsuitable": "Needs an oven."}
 
 
 @pytest.mark.parametrize(("action", "service", "result", "answer"), [
-    ("convert", "ai.cookit_convert", {"cookit_steps": []}, {}),
+    ("convert", "ai.cookit_convert", {"cookit_steps": []}, {"unsuitable": None}),
     ("send", "publish_cookit", {"sourceId": "s", "deeplink": "homeconnect://x"}, {"link": "homeconnect://x"}),
 ])
 async def test_actions(hass: HomeAssistant, setup, hass_client_no_auth, action, service, result, answer) -> None:
