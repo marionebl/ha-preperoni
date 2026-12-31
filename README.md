@@ -55,7 +55,11 @@ recipes and the week, and can edit a recipe through the AI task. The path opens 
 | `POST <path>/text` | body: a PNG with handwriting for a text field. `{text}`, or 502 with `{error}` |
 | `POST <path>/cookit/<recipe_id>/convert` | writes the steps for the Cookit (`cookit_convert`): `{unsuitable}` (a reason or null), or 502 with `{error}` |
 | `POST <path>/cookit/<recipe_id>/send` | uploads the recipe (`publish_cookit`): `{link}`, or 502 with `{error}` |
+| `POST <path>/translate/<recipe_id>` | translates the recipe (`{}`, or 502 with `{error}`); the document then has German and English in `texts`, and the language of the steps in `language` |
 | `POST <path>/undo/<recipe_id>` | takes back the last edit (204), or 409 when there is none or a newer edit exists |
+
+Translations are stored in `recipe_texts/<recipe_id>` and used while they match the recipe. A request
+for the document also starts the translation of this week's recipes that have none.
 
 ## Recipe import
 

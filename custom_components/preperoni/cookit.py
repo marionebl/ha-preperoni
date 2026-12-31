@@ -32,31 +32,45 @@ ERRORS = {
 _LOGGER = logging.getLogger(__name__)
 
 
-def settings(command: Any) -> list[str]:
+GERMAN = {
+    "Add": "Einsetzen:", "Remove": "Entnehmen:", "Off": "Aus", "Speed": "Stufe", "Stirrer": "Rührer", "Knife": "Messer",
+    "Whisk": "Schneebesen", "DiscRaspingFine": "Feine Raspelscheibe", "Lid closed": "Deckel zu",
+    "Lid open": "Deckel offen", "Cup in": "Messbecher drin", "Cup out": "Messbecher raus",
+}
+
+
+def settings(command: Any, language: str = "en") -> list[str]:
     """The settings of the machine for a step. Same labels as `buildBadges` in the web app."""
     if not isinstance(command, dict):
         return []
+    def say(text: str) -> str:
+        return GERMAN.get(text, text) if language == "de" else text
+
+    def amount(value: float) -> str:
+        return f"{value:g}".replace(".", ",") if language == "de" else f"{value:g}"
+
     program, tool = command.get("program"), command.get("tool")
     tool = None if tool == "None" else tool
     if program == "ToolChange" and tool:
-        return [f"{'Remove' if command.get('toolChangeAction') == 'Remove' else 'Add'} {tool.lower()}"]
+        action = say("Remove" if command.get("toolChangeAction") == "Remove" else "Add")
+        return [f"{action} {say(tool) if language == 'de' else tool.lower()}"]
     if program == "Weighing" and command.get("targetWeightG"):
-        return [f"{command['targetWeightG']:g} g"]
+        return [f"{amount(command['targetWeightG'])} g"]
     if program == "WeighingVolume" and command.get("targetVolumeMl"):
-        return [f"{command['targetVolumeMl']:g} ml"]
+        return [f"{amount(command['targetVolumeMl'])} ml"]
     out = []
     if (temperature := command.get("targetTemperatureC")) is not None:
-        out.append(f"{temperature:g} °C" if temperature > 0 else "Off")
+        out.append(f"{temperature:g} °C" if temperature > 0 else say("Off"))
     if seconds := command.get("durationSec"):
         out.append(f"{seconds:g} s" if seconds < 60 else f"{int(seconds / 60 + 0.5)} min")
     if speed := command.get("speedLevel"):
-        out.append(f"Speed {round(speed, 1):g}")
+        out.append(f"{say('Speed')} {amount(round(speed, 1))}")
     if tool:
-        out.append(tool)
+        out.append(say(tool))
     if lid := command.get("lidState"):
-        out.append("Lid closed" if lid == "Closed" else "Lid open")
+        out.append(say("Lid closed" if lid == "Closed" else "Lid open"))
     if cup := command.get("measuringCupState"):
-        out.append("Cup in" if cup == "Inserted" else "Cup out")
+        out.append(say("Cup in" if cup == "Inserted" else "Cup out"))
     return out
 
 

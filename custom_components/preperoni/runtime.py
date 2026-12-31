@@ -64,6 +64,12 @@ class Runtime:
         self.jobs: dict[str, asyncio.Task[None]] = {}
         # Per recipe: what was written on an e-ink tablet, and the last edit.
         self.ink: dict[str, dict[str, Any]] = {}
+        # Translations that run, by recipe id, and those that failed.
+        self.translating: dict[str, asyncio.Task[None]] = {}
+        self.week_texts: asyncio.Task[None] | None = None
+        self.failed_texts: set[str] = set()
+        # A secret that leaks must not start many AI tasks.
+        self.texts_at_once = asyncio.Semaphore(2)
 
     @property
     def photo_dir(self) -> Path:
