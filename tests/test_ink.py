@@ -39,7 +39,7 @@ class Agent(ai_task.AITaskEntity):
     async def _async_generate_data(self, task, chat_log):
         self.task, self.page = task, task.attachments[0].path.read_bytes()
         text = json.dumps(self.data, ensure_ascii=False)
-        cut = text.index('"reply"') + 12
+        cut = text.index('"reply"') + 12 if '"reply"' in text else 1
         if self.during:
             await self.during()
         if self.fail:
@@ -219,3 +219,26 @@ async def test_one_task_at_a_time(hass, agent, hass_client_no_auth):
     agent.during, agent.data = count, {"writing": "a", "reply": "b"}
     await asyncio.gather(*(write(hass, client) for _ in range(3)))
     assert most == 1
+
+
+async def test_handwriting_becomes_text(hass, agent, hass_client_no_auth):
+    client = await hass_client_no_auth()
+    old = await current(hass)
+    address = f"{await path(hass)}/text"
+    agent.data = {"text": " K\u00fcrbis\n suppe "}
+    resp = await client.post(address, data=PNG)
+    assert resp.status == 200 and await resp.json() == {"text": "K\u00fcrbis suppe"}
+    assert agent.page == PNG and not agent.task.attachments[0].path.exists()
+    assert await current(hass) == old
+    agent.fail = True
+    resp = await client.post(address, data=PNG)
+    assert resp.status == 502 and "secret" not in await resp.text()
+
+
+async def test_text_needs_the_secret_and_a_small_png(hass, agent, hass_client_no_auth):
+    client = await hass_client_no_auth()
+    address = await path(hass)
+    assert (await client.post(f"{address[:-1]}/text", data=PNG)).status == 404
+    assert (await client.post(f"{address}/text", data=b"GIF89a")).status == 400
+    assert (await client.post(f"{address}/text", data=PNG + bytes(2 * 1024 * 1024))).status == 413
+    assert not hasattr(agent, "task")
