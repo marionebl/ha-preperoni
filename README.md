@@ -34,7 +34,7 @@ tombstones so a client can sync with `changes`. The `images` collection is not s
 | `download_photos` | none | starts a background download to `/media/preperoni/img/` (served at `/local/preperoni/img/`) |
 | `prep_guide` | `week` (e.g. `2026-49`) | the guide `{phases, recipeIds, sig, createdAt}`, also written to `guides/<week>` |
 | `cookit_convert` | `recipe_id` | `{cookit_steps, normal_steps, cookit_native, cookit_unsuitable, cookit_unsuitable_reason}`, also merged into `patches/<recipe_id>` |
-| `publish_cookit` | `recipe_id`, `unpublish=false` | `{sourceId, deeplink}` (`{}` when unpublishing); uploads through the Cookit add-on and stores `cookit_ugr` in `patches/<recipe_id>`; an already published recipe is returned without a new upload |
+| `publish_cookit` | `recipe_id`, `unpublish=false` | `{sourceId, deeplink}` (`{}` when unpublishing); uploads through the Cookit add-on and stores `cookit_ugr` in `patches/<recipe_id>`; an unchanged recipe is returned without a new upload, a changed one replaces its upload |
 | `parse_photo` | `kind` (`recipe`), `images` (1 to 4 base64 JPEG strings, 4 MB each) | recipe fields; writes nothing |
 
 Recipe views are computed from `chunks/<n>` (`recipes` list), `patches/<recipe_id>`
@@ -52,6 +52,8 @@ recipes and the week, and can edit a recipe through the AI task. The path opens 
 | `GET <path>` | all recipes, the week and today; `ETag` and gzip |
 | `GET <path>/picture/<recipe_id>/<key>?w=&h=` | the photo of a recipe or a step, cropped to the size, in 16 grays (PNG) |
 | `POST <path>/ink/<recipe_id>?portions=` | body: a PNG of the page with new handwriting in black. One JSON object a line: `{reply}` as soon as it is written, then `{result: {reply, changed}}` or `{error}`. An edit is saved to `patches/<recipe_id>`, as in the recipe chat of the web app |
+| `POST <path>/cookit/<recipe_id>/convert` | writes the steps for the Cookit (`cookit_convert`): `{}`, or 502 with `{error}` |
+| `POST <path>/cookit/<recipe_id>/send` | uploads the recipe (`publish_cookit`): `{link}`, or 502 with `{error}` |
 | `POST <path>/undo/<recipe_id>` | takes back the last edit (204), or 409 when there is none or a newer edit exists |
 
 ## Recipe import
