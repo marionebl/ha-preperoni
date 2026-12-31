@@ -1,4 +1,4 @@
-"""The read-only recipe document for the e-ink apps."""
+"""The recipe document for the e-ink apps."""
 
 
 from freezegun import freeze_time
@@ -50,7 +50,7 @@ async def test_document(hass: HomeAssistant, setup, hass_client_no_auth) -> None
     assert set(by_id) == {"k", "w", "n"}
     assert by_id["k"] == {
         "id": "k", "title": "Curry", "minutes": 30, "base": 1, "portions": 3, "tags": ["green"],
-        "ingredients": [{"name": "Flour", "quantity": 200, "unit": "g"}], "steps": ["Chop.", "Fry."],
+        "ingredients": [{"name": "Flour", "quantity": 200, "unit": "g"}], "steps": [{"title": "Chop.", "image": None}, {"title": "Fry.", "image": None}], "image": None,
     }
     # The wanted servings of the overlay never replace what the amounts are written for.
     assert (by_id["w"]["base"], by_id["w"]["portions"]) == (4, 6)
