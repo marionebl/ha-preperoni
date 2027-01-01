@@ -23,8 +23,6 @@ from homeassistant.util.hass_dict import HassKey
 
 from .const import DOMAIN, PANEL_PATH
 
-# The address that all tablets had before the pairing. It ends when each of them is paired.
-KEY_SECRET = "device_secret"
 KEY_TABLETS = "tablets"
 # The name is on the page that approves, so a stranger must not choose it.
 NAMES = {"kindle": "Kindle", "remarkable": "reMarkable"}
@@ -76,10 +74,7 @@ def _listed(entry: ConfigEntry) -> list[dict[str, Any]]:
 
 @callback
 def _store(hass: HomeAssistant, entry: ConfigEntry, tablets: list[dict[str, Any]]) -> None:
-    data = {**entry.data, KEY_TABLETS: tablets}
-    if {t["name"] for t in tablets} == set(NAMES.values()):
-        data.pop(KEY_SECRET, None)
-    hass.config_entries.async_update_entry(entry, data=data)
+    hass.config_entries.async_update_entry(entry, data={**entry.data, KEY_TABLETS: tablets})
 
 
 async def _body(request: web.Request) -> dict[str, Any]:

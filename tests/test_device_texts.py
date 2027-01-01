@@ -12,7 +12,7 @@ from homeassistant.exceptions import HomeAssistantError
 
 from custom_components.preperoni.const import AI_TASK_ENTITY
 
-from .conftest import old_address, put, recipe
+from .conftest import DEVICE, put, recipe
 
 MON = "2026-11-23T10:00:00+00:00"
 COOKIT = [{"title": "Add the knife", "cookitCommand": {"program": "ToolChange", "userInstruction": "x", "tool": "Knife"}},
@@ -53,16 +53,12 @@ async def ai(hass: HomeAssistant, setup) -> Ai:
     return fake
 
 
-async def path(hass: HomeAssistant) -> str:
-    return old_address(hass)
-
-
 async def shown(client, link: str) -> dict[str, Any]:
     return (await (await client.get(link)).json())["recipes"][0]
 
 
-async def test_both_languages_of_a_mixed_recipe(hass, ai, hass_client_no_auth) -> None:
-    client, link = await hass_client_no_auth(), await path(hass)
+async def test_both_languages_of_a_mixed_recipe(hass, ai, tablet) -> None:
+    client, link = await tablet(), DEVICE
     tag = (await client.get(link)).headers["ETag"]
     assert not ai.asked, "nothing is planned"
     assert (await client.post(f"{link}/translate/r1")).status == 200
@@ -83,8 +79,8 @@ async def test_both_languages_of_a_mixed_recipe(hass, ai, hass_client_no_auth) -
     assert len(ai.asked) == 1
 
 
-async def test_an_edit_makes_the_translation_old(hass, ai, hass_client_no_auth) -> None:
-    client, link = await hass_client_no_auth(), await path(hass)
+async def test_an_edit_makes_the_translation_old(hass, ai, tablet) -> None:
+    client, link = await tablet(), DEVICE
     await client.post(f"{link}/translate/r1")
     await put(hass, "patches/r1", {"steps": ["Braten.", "Servieren."]})
     r = await shown(client, link)
@@ -96,25 +92,24 @@ async def test_an_edit_makes_the_translation_old(hass, ai, hass_client_no_auth) 
 @pytest.mark.parametrize("bad", [
     {**ANSWER, "steps": ["Boil."]}, {**ANSWER, "title": " "}, {**ANSWER, "ingredients": [{"unit": "g"}]},
     {**ANSWER, "steps_language": "fr"}, HomeAssistantError("busy")])
-async def test_a_bad_translation_is_not_stored(hass, ai, hass_client_no_auth, bad) -> None:
-    client, link = await hass_client_no_auth(), await path(hass)
+async def test_a_bad_translation_is_not_stored(hass, ai, tablet, bad) -> None:
+    client, link = await tablet(), DEVICE
     ai.answer = bad
     resp = await client.post(f"{link}/translate/r1")
     assert resp.status == 502 and (await resp.json())["error"]
     assert (await shown(client, link))["texts"] is None
 
 
-async def test_the_route_needs_the_secret_and_a_recipe(hass, ai, hass_client_no_auth) -> None:
-    client, link = await hass_client_no_auth(), await path(hass)
-    assert (await client.post(f"{link}x/translate/r1")).status == 404
+async def test_the_route_needs_a_recipe(hass, ai, tablet) -> None:
+    client, link = await tablet(), DEVICE
     assert (await client.post(f"{link}/translate/other")).status == 404
     assert not ai.asked
 
 
 @freeze_time(MON)
-async def test_the_week_is_translated_in_advance_and_once(hass, ai, hass_client_no_auth) -> None:
+async def test_the_week_is_translated_in_advance_and_once(hass, ai, tablet) -> None:
     await put(hass, "plans/2026-48", {"weekKey": "2026-48", "recipeIds": ["r1", "r2"], "status": {"r2": "cooked"}})
-    client, link = await hass_client_no_auth(), await path(hass)
+    client, link = await tablet(), DEVICE
     ai.wait.clear()
     await client.get(link)
     await client.get(link)
@@ -129,9 +124,9 @@ async def test_the_week_is_translated_in_advance_and_once(hass, ai, hass_client_
 
 
 @freeze_time(MON)
-async def test_a_failure_is_not_repeated_without_a_tap(hass, ai, hass_client_no_auth) -> None:
+async def test_a_failure_is_not_repeated_without_a_tap(hass, ai, tablet) -> None:
     await put(hass, "plans/2026-48", {"weekKey": "2026-48", "recipeIds": ["r1"]})
-    client, link = await hass_client_no_auth(), await path(hass)
+    client, link = await tablet(), DEVICE
     ai.answer = HomeAssistantError("busy")
     for _ in range(3):
         await client.get(link)

@@ -6,7 +6,6 @@ from homeassistant.core import HomeAssistant
 
 from custom_components.preperoni import pairing
 
-from .conftest import old_address
 from .test_device import seed
 
 DOCUMENT = "/api/preperoni/device/paired"
@@ -100,13 +99,10 @@ async def test_removal_and_second_pairing_end_the_token(hass: HomeAssistant, set
     assert status == [401, 200]
 
 
-async def test_the_old_address_ends_with_the_last_pairing(hass: HomeAssistant, setup, hass_client, hass_client_no_auth) -> None:
-    client, user = await hass_client_no_auth(), await hass_client()
-    old = old_address(hass)
-    assert (await client.get(old)).status == 200
-    await pair(client, user, "remarkable")
-    assert (await client.get(old)).status == 200, "the Kindle still needs it"
-    await pair(client, user)
-    assert (await client.get(old)).status == 404
-    await user.post(TABLETS, json={"remove": "Kindle"})
-    assert (await client.get(old)).status == 404 and "device_secret" not in setup.data
+async def test_an_update_removes_the_old_secret(hass: HomeAssistant, setup, hass_client_no_auth) -> None:
+    client, secret = await hass_client_no_auth(), "s" * 43
+    hass.config_entries.async_update_entry(setup, data={**setup.data, "device_secret": secret})
+    before = {k: v for k, v in setup.data.items() if k != "device_secret"}
+    assert await hass.config_entries.async_reload(setup.entry_id)
+    assert dict(setup.data) == before
+    assert (await client.get(f"/api/preperoni/device/{secret}")).status == 404

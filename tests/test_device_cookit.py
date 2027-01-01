@@ -7,7 +7,7 @@ import pytest
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 
-from .conftest import old_address, put, recipe
+from .conftest import DEVICE, put, recipe
 
 FRY = {"program": "Sweating", "userInstruction": "Fry", "targetTemperatureC": 130, "durationSec": 300,
        "speedLevel": 3, "tool": "Stirrer", "lidState": "Closed", "measuringCupState": "TakenOut"}
@@ -22,16 +22,16 @@ STEPS = [
 
 async def seed(hass: HomeAssistant, **extra) -> str:
     await put(hass, "chunks/0", {"recipes": [recipe("r1", "Pasta", steps=["Cook."], **extra)]})
-    return old_address(hass)
+    return DEVICE
 
 
 async def shown(client, path: str) -> dict:
     return (await (await client.get(path)).json())["recipes"][0]
 
 
-async def test_steps_with_the_settings_of_the_machine(hass: HomeAssistant, setup, hass_client_no_auth) -> None:
+async def test_steps_with_the_settings_of_the_machine(hass: HomeAssistant, setup, tablet) -> None:
     path = await seed(hass, cookit_steps=STEPS, normal_steps=[{"title": "Cook in a pan."}])
-    client = await hass_client_no_auth()
+    client = await tablet()
     r = await shown(client, path)
     assert [s["title"] for s in r["steps"]] == ["Cook in a pan."]
     assert r["cookit"]["unsuitable"] is None
@@ -45,9 +45,9 @@ async def test_steps_with_the_settings_of_the_machine(hass: HomeAssistant, setup
         assert (await client.get(f"{path}/picture/r1/{key}?w=10&h=10")).status == 502
 
 
-async def test_a_dish_that_the_cookit_cannot_cook(hass: HomeAssistant, setup, hass_client_no_auth) -> None:
+async def test_a_dish_that_the_cookit_cannot_cook(hass: HomeAssistant, setup, tablet) -> None:
     path = await seed(hass, cookit_steps=[{"title": "Bake"}], cookit_unsuitable=1, cookit_unsuitable_reason="Needs an oven.")
-    r = await shown(await hass_client_no_auth(), path)
+    r = await shown(await tablet(), path)
     assert r["cookit"] == {"steps": [], "unsuitable": "Needs an oven."}
 
 
@@ -55,9 +55,9 @@ async def test_a_dish_that_the_cookit_cannot_cook(hass: HomeAssistant, setup, ha
     ("convert", "ai.cookit_convert", {"cookit_steps": []}, {"unsuitable": None}),
     ("send", "publish_cookit", {"sourceId": "s", "deeplink": "homeconnect://x"}, {"link": "homeconnect://x"}),
 ])
-async def test_actions(hass: HomeAssistant, setup, hass_client_no_auth, action, service, result, answer) -> None:
+async def test_actions(hass: HomeAssistant, setup, tablet, action, service, result, answer) -> None:
     path = await seed(hass)
-    client = await hass_client_no_auth()
+    client = await tablet()
     with patch(f"custom_components.preperoni.device.{service}", AsyncMock(return_value=result)) as run:
         resp = await client.post(f"{path}/cookit/r1/{action}")
         assert resp.status == 200 and await resp.json() == answer

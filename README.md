@@ -56,8 +56,7 @@ a recipe through the AI task. The token opens nothing else. `<path>` is `/api/pr
 
 Home Assistant stores only the hash of a token. A request with an unknown token gets 401.
 
-Before 0.13.0 all tablets had one address with a secret. It works until the Kindle and the reMarkable are
-paired, and then ends by itself.
+Before 0.13.0 all tablets had one address with a secret. 0.14.0 removes it.
 
 | Request | Answer |
 | --- | --- |

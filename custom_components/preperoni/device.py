@@ -1,15 +1,13 @@
 """The recipes, their pictures and handwriting on them, for the e-ink apps.
 
 A device has no Home Assistant login. The token of a paired tablet opens these
-routes and nothing else (pairing.py). Until each tablet is paired, the secret
-address from before the pairing opens them too.
+routes and nothing else (pairing.py).
 """
 
 from __future__ import annotations
 
 import asyncio
 import hashlib
-import hmac
 import io
 import json
 import logging
@@ -28,13 +26,11 @@ from . import ai, texts
 from .const import DOMAIN
 from .cookit import publish_cookit, settings
 from .ink import Changed, answer, read, undo
-from .pairing import KEY_SECRET, is_paired
+from .pairing import is_paired
 from .runtime import Runtime
 from .views import raw_servings
 
-URL = "/api/preperoni/device/{secret}"
-# In place of the secret: the request has a token.
-PAIRED = "paired"
+URL = "/api/preperoni/device/paired"
 # Raise it when the shape changes, so that devices fetch again.
 FORMAT = 4
 MAX_PAGE = 2 * 1024 * 1024
@@ -191,16 +187,12 @@ class NotPaired(web.HTTPException):
     status_code = 401
 
 
-def _runtime(request: web.Request, secret: str) -> Runtime:
-    """The recipes, or 401 without a good token, or 404 without the secret."""
+def _runtime(request: web.Request) -> Runtime:
+    """The recipes, or 401 without a good token. 404 while Home Assistant starts."""
     for entry in request.app[KEY_HASS].config_entries.async_loaded_entries(DOMAIN):
-        if secret == PAIRED:
-            if is_paired(entry, request):
-                return entry.runtime_data
-            raise NotPaired
-        expected = entry.data.get(KEY_SECRET)
-        if expected and hmac.compare_digest(secret.encode(), expected.encode()):
+        if is_paired(entry, request):
             return entry.runtime_data
+        raise NotPaired
     raise web.HTTPNotFound
 
 
@@ -218,8 +210,8 @@ class DeviceView(HomeAssistantView):
     name = "api:preperoni:device"
     requires_auth = False
 
-    async def get(self, request: web.Request, secret: str) -> web.Response:
-        rt = _runtime(request, secret)
+    async def get(self, request: web.Request) -> web.Response:
+        rt = _runtime(request)
         _translate_week(rt)
         # "Today" and the week change with the date, without a new revision.
         tag = f'"{FORMAT}-{rt.store.rev}-{dt_util.now().date().isoformat()}"'
@@ -238,8 +230,8 @@ class PictureView(HomeAssistantView):
     name = "api:preperoni:device:picture"
     requires_auth = False
 
-    async def get(self, request: web.Request, secret: str, recipe_id: str, key: str) -> web.Response:
-        rt = _runtime(request, secret)
+    async def get(self, request: web.Request, recipe_id: str, key: str) -> web.Response:
+        rt = _runtime(request)
         recipe = _recipe(rt, recipe_id)
         try:
             width, height = (int(request.query[side]) for side in ("w", "h"))
@@ -266,8 +258,8 @@ class InkView(HomeAssistantView):
     name = "api:preperoni:device:ink"
     requires_auth = False
 
-    async def post(self, request: web.Request, secret: str, recipe_id: str) -> web.StreamResponse:
-        rt = _runtime(request, secret)
+    async def post(self, request: web.Request, recipe_id: str) -> web.StreamResponse:
+        rt = _runtime(request)
         recipe = _recipe(rt, recipe_id)
         page = bytearray()
         async for chunk in request.content.iter_chunked(65536):
@@ -318,8 +310,8 @@ class TextView(HomeAssistantView):
     name = "api:preperoni:device:text"
     requires_auth = False
 
-    async def post(self, request: web.Request, secret: str) -> web.Response:
-        _runtime(request, secret)
+    async def post(self, request: web.Request) -> web.Response:
+        _runtime(request)
         page = bytearray()
         async for chunk in request.content.iter_chunked(65536):
             page += chunk
@@ -346,8 +338,8 @@ class UndoView(HomeAssistantView):
     name = "api:preperoni:device:undo"
     requires_auth = False
 
-    async def post(self, request: web.Request, secret: str, recipe_id: str) -> web.Response:
-        rt = _runtime(request, secret)
+    async def post(self, request: web.Request, recipe_id: str) -> web.Response:
+        rt = _runtime(request)
         _recipe(rt, recipe_id)
         return web.Response(status=204 if undo(rt, recipe_id) else 409)
 
@@ -359,8 +351,8 @@ class CookitView(HomeAssistantView):
     name = "api:preperoni:device:cookit"
     requires_auth = False
 
-    async def post(self, request: web.Request, secret: str, recipe_id: str, action: str) -> web.Response:
-        rt = _runtime(request, secret)
+    async def post(self, request: web.Request, recipe_id: str, action: str) -> web.Response:
+        rt = _runtime(request)
         _recipe(rt, recipe_id)
         try:
             # One at a time, as in InkView.
@@ -382,8 +374,8 @@ class TranslateView(HomeAssistantView):
     name = "api:preperoni:device:translate"
     requires_auth = False
 
-    async def post(self, request: web.Request, secret: str, recipe_id: str) -> web.Response:
-        rt = _runtime(request, secret)
+    async def post(self, request: web.Request, recipe_id: str) -> web.Response:
+        rt = _runtime(request)
         recipe = _build(rt, recipe_id, _recipe(rt, recipe_id), None, None)
         try:
             await texts.translate(rt, recipe)
