@@ -15,7 +15,7 @@ from homeassistant.components.ai_task.const import DATA_COMPONENT
 from custom_components.preperoni.const import AI_TASK_ENTITY
 
 from .conftest import call, put, recipe
-from .test_device import KPTN, path
+from .test_device import DEVICE, KPTN
 
 PNG = b"\x89PNG\r\n\x1a\nthe page"
 STEPS = [{"title": "Tofu in Würfel schneiden.", "imageUrl": "https://img.example.com/1.jpg"},
@@ -71,7 +71,7 @@ async def agent(hass, setup):
 
 
 async def write(hass, client, body=PNG, rid="k"):
-    resp = await client.post(f"{await path(hass)}/ink/{rid}?portions=3", data=body)
+    resp = await client.post(f"{DEVICE}/ink/{rid}?portions=3", data=body)
     return resp.status, [json.loads(x) for x in (await resp.text()).splitlines()] if resp.status == 200 else None
 
 
@@ -84,8 +84,8 @@ EDIT = {"writing": "Kichererbsen statt Tofu", "reply": "Ich ersetze den Tofu.",
         "steps": ["Kichererbsen abtropfen lassen.", "Reis kochen."]}
 
 
-async def test_an_edit_is_saved_and_undone(hass, agent, hass_client_no_auth):
-    client = await hass_client_no_auth()
+async def test_an_edit_is_saved_and_undone(hass, agent, tablet):
+    client = await tablet()
     old = await current(hass)
     agent.data = EDIT
     status, lines = await write(hass, client)
@@ -97,23 +97,23 @@ async def test_an_edit_is_saved_and_undone(hass, agent, hass_client_no_auth):
     assert new["ingredients"] == [{"name": "Kichererbsen", "quantity": 120, "unit": "g", "raw": "120 g Kichererbsen"}]
     # The unchanged step keeps its picture, the new one has none.
     assert new["steps"] == [{"title": "Kichererbsen abtropfen lassen."}, STEPS[1]]
-    undo = f"{await path(hass)}/undo/k"
+    undo = f"{DEVICE}/undo/k"
     assert (await client.post(undo)).status == 204
     assert await current(hass) == old
     assert (await client.post(undo)).status == 409
 
 
-async def test_a_newer_edit_prevents_undo(hass, agent, hass_client_no_auth):
-    client = await hass_client_no_auth()
+async def test_a_newer_edit_prevents_undo(hass, agent, tablet):
+    client = await tablet()
     agent.data = EDIT
     await write(hass, client)
     await call(hass, "doc_update", {"path": "patches/k", "data": {"title": "Mine"}})
-    assert (await client.post(f"{await path(hass)}/undo/k")).status == 409
+    assert (await client.post(f"{DEVICE}/undo/k")).status == 409
     assert (await current(hass))["title"] == "Mine"
 
 
-async def test_a_question_changes_nothing_and_is_remembered(hass, agent, hass_client_no_auth):
-    client = await hass_client_no_auth()
+async def test_a_question_changes_nothing_and_is_remembered(hass, agent, tablet):
+    client = await tablet()
     old = await current(hass)
     agent.data = {"writing": "Wie viel Reis?", "reply": 'Etwa 60 g "Basmati".'}
     assert (await write(hass, client))[1][-1] == {"result": {"reply": agent.data["reply"], "changed": False}}
@@ -125,9 +125,9 @@ async def test_a_question_changes_nothing_and_is_remembered(hass, agent, hass_cl
     assert await current(hass) == old
 
 
-async def test_a_tick_gets_no_reply(hass, agent, hass_client_no_auth):
+async def test_a_tick_gets_no_reply(hass, agent, tablet):
     agent.data = {"writing": "", "reply": ""}
-    assert (await write(hass, await hass_client_no_auth()))[1] == [{"result": {"reply": "", "changed": False}}]
+    assert (await write(hass, await tablet()))[1] == [{"result": {"reply": "", "changed": False}}]
 
 
 @pytest.mark.parametrize("bad", [
@@ -136,15 +136,15 @@ async def test_a_tick_gets_no_reply(hass, agent, hass_client_no_auth):
     {"steps": ["a"], "ingredients": [{"name": "a", "quantity": -1}]},
     {"steps": ["a"], "ingredients": [{"quantity": 1}]},
 ])
-async def test_a_broken_edit_is_not_saved(hass, agent, hass_client_no_auth, bad):
+async def test_a_broken_edit_is_not_saved(hass, agent, tablet, bad):
     old = await current(hass)
     agent.data = {"writing": "x", "reply": "Ja.", **bad}
-    assert "error" in (await write(hass, await hass_client_no_auth()))[1][-1]
+    assert "error" in (await write(hass, await tablet()))[1][-1]
     assert await current(hass) == old
 
 
-async def test_failures(hass, agent, hass_client_no_auth):
-    client = await hass_client_no_auth()
+async def test_failures(hass, agent, tablet):
+    client = await tablet()
     agent.data = EDIT
 
     async def edit():
@@ -161,9 +161,9 @@ async def test_failures(hass, agent, hass_client_no_auth):
     assert (await write(hass, client, rid="nope"))[0] == 404
 
 
-async def test_pictures(hass, agent, hass_client_no_auth, aioclient_mock):
-    client = await hass_client_no_auth()
-    good = await path(hass)
+async def test_pictures(hass, agent, tablet, aioclient_mock):
+    client = await tablet()
+    good = DEVICE
     doc = await (await client.get(good)).json()
     keys = [s["image"] for s in doc["recipes"][0]["steps"]]
     assert all(keys) and doc["recipes"][0]["image"] is None
@@ -187,26 +187,26 @@ async def test_pictures(hass, agent, hass_client_no_auth, aioclient_mock):
     assert (await client.get(f"{good}/picture/k/{keys[0]}?w=9&h=9")).status == 502
 
 
-async def test_the_stored_photo_is_the_cover(hass, agent, setup, hass_client_no_auth):
+async def test_the_stored_photo_is_the_cover(hass, agent, setup, tablet):
     rt = setup.runtime_data
     await hass.async_add_executor_job(rt._write, "k.jpg", jpeg((400, 300)))
     rt._photo_files.add("k.jpg")
-    client = await hass_client_no_auth()
-    good = await path(hass)
+    client = await tablet()
+    good = DEVICE
     key = (await (await client.get(good)).json())["recipes"][0]["image"]
     assert (await client.get(f"{good}/picture/k/{key}?w=40&h=30")).status == 200
 
 
-async def test_every_route_needs_the_secret(hass, agent, hass_client_no_auth):
+async def test_every_route_needs_the_token(hass, agent, hass_client_no_auth):
     client = await hass_client_no_auth()
-    bad = (await path(hass))[:-1]
-    assert (await client.get(f"{bad}/picture/k/x?w=1&h=1")).status == 404
-    assert (await client.post(f"{bad}/ink/k", data=PNG)).status == 404
-    assert (await client.post(f"{bad}/undo/k")).status == 404
+    assert (await client.get(f"{DEVICE}/picture/k/x?w=1&h=1")).status == 401
+    for route in ("ink/k", "undo/k", "text", "cookit/k/convert", "translate/k"):
+        assert (await client.post(f"{DEVICE}/{route}", data=PNG)).status == 401, route
+    assert not hasattr(agent, "task")
 
 
-async def test_one_task_at_a_time(hass, agent, hass_client_no_auth):
-    client = await hass_client_no_auth()
+async def test_one_task_at_a_time(hass, agent, tablet):
+    client = await tablet()
     running, most = 0, 0
 
     async def count():
@@ -221,10 +221,10 @@ async def test_one_task_at_a_time(hass, agent, hass_client_no_auth):
     assert most == 1
 
 
-async def test_handwriting_becomes_text(hass, agent, hass_client_no_auth):
-    client = await hass_client_no_auth()
+async def test_handwriting_becomes_text(hass, agent, tablet):
+    client = await tablet()
     old = await current(hass)
-    address = f"{await path(hass)}/text"
+    address = f"{DEVICE}/text"
     agent.data = {"text": " K\u00fcrbis\n suppe "}
     resp = await client.post(address, data=PNG)
     assert resp.status == 200 and await resp.json() == {"text": "K\u00fcrbis suppe"}
@@ -235,10 +235,9 @@ async def test_handwriting_becomes_text(hass, agent, hass_client_no_auth):
     assert resp.status == 502 and "secret" not in await resp.text()
 
 
-async def test_text_needs_the_secret_and_a_small_png(hass, agent, hass_client_no_auth):
-    client = await hass_client_no_auth()
-    address = await path(hass)
-    assert (await client.post(f"{address[:-1]}/text", data=PNG)).status == 404
+async def test_text_needs_a_small_png(hass, agent, tablet):
+    client = await tablet()
+    address = DEVICE
     assert (await client.post(f"{address}/text", data=b"GIF89a")).status == 400
     assert (await client.post(f"{address}/text", data=PNG + bytes(2 * 1024 * 1024))).status == 413
     assert not hasattr(agent, "task")

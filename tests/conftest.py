@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 from pathlib import Path
 from typing import Any
 
@@ -53,12 +54,20 @@ def recipe(rid: str, title: str, **kw: Any) -> dict[str, Any]:
     }
 
 
-def old_address(hass: HomeAssistant) -> str:
-    """The address of the tablets before the pairing."""
-    entry = hass.config_entries.async_entries(DOMAIN)[0]
-    secret = entry.data.get("device_secret") or "s" * 43
-    hass.config_entries.async_update_entry(entry, data={**entry.data, "device_secret": secret})
-    return f"/api/preperoni/device/{secret}"
+DEVICE = "/api/preperoni/device/paired"
+
+
+@pytest.fixture
+def tablet(hass: HomeAssistant, hass_client_no_auth):
+    """A client with the token of a paired tablet."""
+    async def paired():
+        entry = hass.config_entries.async_entries(DOMAIN)[0]
+        known = {"name": "Kindle", "token": hashlib.sha256(b"good").hexdigest(), "since": "", "by": ""}
+        hass.config_entries.async_update_entry(entry, data={**entry.data, "tablets": [known]})
+        client = await hass_client_no_auth()
+        client.session.headers["Authorization"] = "Bearer good"
+        return client
+    return paired
 
 
 async def call(hass: HomeAssistant, service: str, data: dict | None = None) -> Any:

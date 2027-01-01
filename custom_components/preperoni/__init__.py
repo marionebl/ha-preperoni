@@ -218,6 +218,11 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
 
 async def async_setup_entry(hass: HomeAssistant, entry: PreperoniConfigEntry) -> bool:
     """Load the store and forward the platforms."""
+    # Before 0.14.0 an address with this secret opened the recipes.
+    if "device_secret" in entry.data:
+        hass.config_entries.async_update_entry(
+            entry, data={k: v for k, v in entry.data.items() if k != "device_secret"}
+        )
     rt = Runtime(hass, entry)
     await rt.async_start()
     entry.runtime_data = rt
