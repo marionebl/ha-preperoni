@@ -7,7 +7,7 @@ let registered;
 const listeners = [];
 globalThis.HTMLElement = class { style = {}; };
 globalThis.customElements = { define: (n, c) => (registered = [n, c]) };
-globalThis.window = { addEventListener: (t, f) => listeners.push(f), removeEventListener() {} };
+globalThis.window = { addEventListener: (t, f) => listeners.push(f), removeEventListener() {}, location: { search: "" } };
 const sent = [];
 const frame = { contentWindow: { postMessage: (m, o) => sent.push([m, o]) }, style: {}, setAttribute() {} };
 globalThis.document = {

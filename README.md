@@ -30,7 +30,6 @@ tombstones so a client can sync with `changes`. The `images` collection is not s
 | `get_recipe` | `recipe_id` | `{recipe}` (adds `photo` when downloaded) |
 | `import_url` | `url`, `dry_run=false` | `{recipe, existing}` (see below) |
 | `cookit_recipes` | `keyword` (`favorite`, `mycookbook`, `myrecipes`; default `favorite`) | `{recipes: [{source_id, title, image_url, url, recipe_id}], total}`; lists the saved Cookit recipes through the add-on (0.3.3 or later). `url` is the canonical link to pass to `import_url`; `recipe_id` is set when that recipe is already imported |
-| `device_link` | none | `{path}`: the address for the e-ink apps (see below). The path holds a secret |
 | `download_photos` | none | starts a background download to `/media/preperoni/img/` (served at `/local/preperoni/img/`) |
 | `prep_guide` | `week` (e.g. `2026-49`) | the guide `{phases, recipeIds, sig, createdAt}`, also written to `guides/<week>` |
 | `cookit_convert` | `recipe_id` | `{cookit_steps, normal_steps, cookit_native, cookit_unsuitable, cookit_unsuitable_reason}`, also merged into `patches/<recipe_id>` |
@@ -44,8 +43,21 @@ Recipe views are computed from `chunks/<n>` (`recipes` list), `patches/<recipe_i
 
 ## E-ink apps
 
-A tablet has no Home Assistant login. Whoever knows the path from `device_link` can read the
-recipes and the week, and can edit a recipe through the AI task. The path opens nothing else.
+A tablet has no Home Assistant login. It pairs with a code (device flow, RFC 8628) and gets a token
+of its own. With `Authorization: Bearer <token>` it can read the recipes and the week, and can edit
+a recipe through the AI task. The token opens nothing else. `<path>` is `/api/preperoni/device/paired`.
+
+1. `POST /api/preperoni/pair/code` with `{"client_id": "kindle" | "remarkable"}` gives `device_code`, `user_code`,
+   `verification_uri`, `expires_in` and `interval`.
+2. A person who is signed in to Home Assistant types the code at `/meal-plan?pair`. The same page lists and
+   removes the paired tablets. A second pairing of the same tablet ends its old token.
+3. `POST /api/preperoni/pair/token` with `{"device_code"}` gives `authorization_pending` or `expired_token` (400), or
+   `access_token`.
+
+Home Assistant stores only the hash of a token. A request with an unknown token gets 401.
+
+Before 0.13.0 all tablets had one address with a secret. It works until the Kindle and the reMarkable are
+paired, and then ends by itself.
 
 | Request | Answer |
 | --- | --- |

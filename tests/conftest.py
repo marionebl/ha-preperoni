@@ -53,6 +53,14 @@ def recipe(rid: str, title: str, **kw: Any) -> dict[str, Any]:
     }
 
 
+def old_address(hass: HomeAssistant) -> str:
+    """The address of the tablets before the pairing."""
+    entry = hass.config_entries.async_entries(DOMAIN)[0]
+    secret = entry.data.get("device_secret") or "s" * 43
+    hass.config_entries.async_update_entry(entry, data={**entry.data, "device_secret": secret})
+    return f"/api/preperoni/device/{secret}"
+
+
 async def call(hass: HomeAssistant, service: str, data: dict | None = None) -> Any:
     """Call a service and return its response."""
     return await hass.services.async_call(
