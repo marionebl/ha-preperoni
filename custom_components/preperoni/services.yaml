@@ -32,7 +32,6 @@ search:
 get_recipe:
   fields:
     recipe_id: {required: true, selector: {text: }}
-device_link:
 download_photos:
 import_url:
   fields:

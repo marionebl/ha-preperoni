@@ -5,7 +5,7 @@ from freezegun import freeze_time
 
 from homeassistant.core import HomeAssistant
 
-from .conftest import call, put, recipe
+from .conftest import old_address, put, recipe
 
 MON = "2026-11-23T10:00:00+00:00"
 TUE = "2026-11-24T10:00:00+00:00"
@@ -13,7 +13,7 @@ KPTN = "https://mobile.kptncook.com/recipe/pinterest/_/1"
 
 
 async def path(hass: HomeAssistant) -> str:
-    return (await call(hass, "device_link"))["path"]
+    return old_address(hass)
 
 
 async def seed(hass: HomeAssistant) -> None:

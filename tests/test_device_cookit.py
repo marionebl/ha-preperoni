@@ -7,7 +7,7 @@ import pytest
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 
-from .conftest import call, put, recipe
+from .conftest import old_address, put, recipe
 
 FRY = {"program": "Sweating", "userInstruction": "Fry", "targetTemperatureC": 130, "durationSec": 300,
        "speedLevel": 3, "tool": "Stirrer", "lidState": "Closed", "measuringCupState": "TakenOut"}
@@ -22,7 +22,7 @@ STEPS = [
 
 async def seed(hass: HomeAssistant, **extra) -> str:
     await put(hass, "chunks/0", {"recipes": [recipe("r1", "Pasta", steps=["Cook."], **extra)]})
-    return (await call(hass, "device_link"))["path"]
+    return old_address(hass)
 
 
 async def shown(client, path: str) -> dict:

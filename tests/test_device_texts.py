@@ -12,7 +12,7 @@ from homeassistant.exceptions import HomeAssistantError
 
 from custom_components.preperoni.const import AI_TASK_ENTITY
 
-from .conftest import call, put, recipe
+from .conftest import old_address, put, recipe
 
 MON = "2026-11-23T10:00:00+00:00"
 COOKIT = [{"title": "Add the knife", "cookitCommand": {"program": "ToolChange", "userInstruction": "x", "tool": "Knife"}},
@@ -54,7 +54,7 @@ async def ai(hass: HomeAssistant, setup) -> Ai:
 
 
 async def path(hass: HomeAssistant) -> str:
-    return (await call(hass, "device_link"))["path"]
+    return old_address(hass)
 
 
 async def shown(client, link: str) -> dict[str, Any]:

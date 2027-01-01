@@ -1,7 +1,8 @@
 """The recipes, their pictures and handwriting on them, for the e-ink apps.
 
-A device has no Home Assistant login. A secret in the address opens these
-routes and nothing else.
+A device has no Home Assistant login. The token of a paired tablet opens these
+routes and nothing else (pairing.py). Until each tablet is paired, the secret
+address from before the pairing opens them too.
 """
 
 from __future__ import annotations
@@ -12,14 +13,12 @@ import hmac
 import io
 import json
 import logging
-import secrets
 from typing import Any
 
 from aiohttp import ClientError, hdrs, web
 from PIL import Image, ImageOps
 
 from homeassistant.components.http import KEY_HASS, HomeAssistantView
-from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
@@ -29,11 +28,13 @@ from . import ai, texts
 from .const import DOMAIN
 from .cookit import publish_cookit, settings
 from .ink import Changed, answer, read, undo
+from .pairing import KEY_SECRET, is_paired
 from .runtime import Runtime
 from .views import raw_servings
 
 URL = "/api/preperoni/device/{secret}"
-KEY_SECRET = "device_secret"
+# In place of the secret: the request has a token.
+PAIRED = "paired"
 # Raise it when the shape changes, so that devices fetch again.
 FORMAT = 4
 MAX_PAGE = 2 * 1024 * 1024
@@ -41,17 +42,6 @@ MAX_SIDE = 1200
 WRITING_LOCK = f"{DOMAIN}_writing"
 
 _LOGGER = logging.getLogger(__name__)
-
-
-def device_path(hass: HomeAssistant, entry: ConfigEntry) -> str:
-    """The address of the document; creates the secret at first use."""
-    secret = entry.data.get(KEY_SECRET)
-    if not secret:
-        secret = secrets.token_urlsafe(32)
-        hass.config_entries.async_update_entry(
-            entry, data={**entry.data, KEY_SECRET: secret}
-        )
-    return URL.format(secret=secret)
 
 
 def _base_servings(recipe: dict[str, Any], servings: Any) -> int | float:
@@ -195,9 +185,19 @@ def _for_paper(body: bytes, size: tuple[int, int]) -> bytes:
     return out.getvalue()
 
 
+class NotPaired(web.HTTPException):
+    """Not HTTPUnauthorized: Home Assistant counts that one as a failed login and can ban the address."""
+
+    status_code = 401
+
+
 def _runtime(request: web.Request, secret: str) -> Runtime:
-    """The recipes behind the secret, or 404."""
+    """The recipes, or 401 without a good token, or 404 without the secret."""
     for entry in request.app[KEY_HASS].config_entries.async_loaded_entries(DOMAIN):
+        if secret == PAIRED:
+            if is_paired(entry, request):
+                return entry.runtime_data
+            raise NotPaired
         expected = entry.data.get(KEY_SECRET)
         if expected and hmac.compare_digest(secret.encode(), expected.encode()):
             return entry.runtime_data
@@ -212,7 +212,7 @@ def _recipe(rt: Runtime, recipe_id: str) -> dict[str, Any]:
 
 
 class DeviceView(HomeAssistantView):
-    """Serves the document to whoever knows the secret."""
+    """Serves the document."""
 
     url = URL
     name = "api:preperoni:device"
@@ -293,7 +293,7 @@ class InkView(HomeAssistantView):
         def say(reply: str) -> None:
             sends.append(hass.async_create_task(response.write(line({"reply": reply}))))
 
-        # One at a time: a secret that leaks must not start many AI tasks.
+        # One at a time: a token that leaks must not start many AI tasks.
         lock = hass.data.setdefault(WRITING_LOCK, asyncio.Lock())
         try:
             async with lock:
