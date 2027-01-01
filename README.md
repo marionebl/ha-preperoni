@@ -1,20 +1,31 @@
 # Preperoni
 
-Home Assistant custom integration that is the source of truth for the Preperoni
-meal planner: recipes, meal plans and the page's other documents, plus recipe photos.
-Other integrations (for example `food_intake`) read recipes through its services.
+Home Assistant custom integration for the Preperoni meal planner: services, sensors, the
+"Meal plan" panel and the access for e-ink apps. Other integrations (for example
+`food_intake`) read recipes through its services.
+
+Since 1.0.0 the data and the rules are in the **Preperoni app** (the Rust server in
+`ha-app/` of the meal planner, as a Home Assistant app). The integration connects to it at
+`http://local-preperoni:8098`, passes the requests on, and runs the AI tasks of the app.
+Without the app, the integration waits and tries again.
 
 ## Install (HACS)
 
-1. HACS > Integrations > three-dot menu > Custom repositories.
-2. Add `https://github.com/marionebl/ha-preperoni` as category *Integration*.
-3. Install Preperoni, restart Home Assistant.
-4. Settings > Devices & services > Add integration > Preperoni (single instance, no fields).
+1. Install the Preperoni app, but do not start it.
+2. HACS > Integrations > three-dot menu > Custom repositories.
+3. Add `https://github.com/marionebl/ha-preperoni` as category *Integration*.
+4. Install Preperoni, restart Home Assistant.
+5. Start the app.
+6. Settings > Devices & services > Add integration > Preperoni (single instance, no fields).
+
+The order matters for an update from 0.x: that version saves its last changes when Home
+Assistant stops, and the app copies the documents and the paired tablets at its first start.
+The old files stay. To go back, install 0.14.0 again: it opens its data from before the update.
 
 ## Storage
 
-Documents live at `<collection>/<doc_id>` (segments `[A-Za-z0-9_\-.~:@+]{1,200}`), one
-HA store per collection. Every write bumps a global `rev`; deletions are kept as
+The app keeps the documents at `<collection>/<doc_id>` (segments `[A-Za-z0-9_\-.~:@+]{1,200}`),
+one file per collection. Every write bumps a global `rev`; deletions are kept as
 tombstones so a client can sync with `changes`. The `images` collection is not stored.
 
 ## Services
@@ -54,9 +65,8 @@ a recipe through the AI task. The token opens nothing else. `<path>` is `/api/pr
 3. `POST /api/preperoni/pair/token` with `{"device_code"}` gives `authorization_pending` or `expired_token` (400), or
    `access_token`.
 
-Home Assistant stores only the hash of a token. A request with an unknown token gets 401.
-
-Before 0.13.0 all tablets had one address with a secret. 0.14.0 removes it.
+The app stores only the hash of a token. A request with an unknown token gets 401. While the app does not run,
+each request gets 404, so that a tablet keeps its token.
 
 | Request | Answer |
 | --- | --- |
@@ -83,6 +93,7 @@ stores it as `patches/<id>`. Order of sources:
    (`http://local-cookit:8099/api/recipes/<id>`) gives the recipe. It must be connected.
 2. schema.org JSON-LD `Recipe` on the page (also inside `@graph`).
 3. Otherwise `ai_task.generate_data` on `ai_task.home_claude_ai_task` reads the page text.
+
 ### LLM services
 
 The WebSocket command `preperoni/chat` accepts `kind` and `context`. Each subscriber receives only the text fragments from its own AI task.
@@ -98,7 +109,7 @@ entity is missing or the call fails. `parse_photo` saves the images briefly to
 
 ## Photo cache
 
-Downloaded recipe photos are stored in `/media/preperoni/img` (the `local` media folder) and still served at `/local/preperoni/img/<name>`. `/media` is not part of a Home Assistant backup, so the cache stays out of it; after a restore, run `download_photos` to fill it again. Source photos of photo-imported recipes stay in `/config/www/preperoni/src` and are backed up. Photos left in `/config/www/preperoni/img` by an older version are moved to `/media` once at start, in the background.
+Downloaded recipe photos are stored in `/media/preperoni/img` (the `local` media folder) and still served at `/local/preperoni/img/<name>`. `/media` is not part of a Home Assistant backup, so the cache stays out of it; after a restore, run `download_photos` to fill it again. Source photos of photo-imported recipes stay in `/config/www/preperoni/src` and are backed up.
 
 ## Entities
 
@@ -106,3 +117,8 @@ Downloaded recipe photos are stored in `/media/preperoni/img` (the `local` media
 - `sensor.preperoni_week`: ISO week; attributes `recipes`, `portions`, `note`.
 - `sensor.preperoni_today`: title of today's recipe; attributes `recipe_id`, `title`, `servings` (portions), `ingredients` (scaled), `image_url`, `week`.
 - `image.preperoni_today`: today's photo.
+
+## Tests
+
+`pytest` runs the integration with a fake app, and `node --test tests/js/*.mjs` tests the panel.
+The rules have their tests in the repository of the app.

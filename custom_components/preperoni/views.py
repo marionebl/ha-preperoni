@@ -1,190 +1,78 @@
-"""Typed read views computed from the document collections."""
+"""Passes requests of the web app and of the tablets on to the app."""
 
 from __future__ import annotations
 
-from dataclasses import dataclass
-from datetime import date, datetime, timedelta
-from typing import Any
+import logging
 
-from homeassistant.util import dt as dt_util
+from aiohttp import ClientError, hdrs, web
 
-from .const import CARRY_FROM, DEFAULT_PORTIONS
-from .store import DocStore
+from homeassistant.components.http import KEY_HASS, HomeAssistantView
 
+from .const import DOMAIN, SERVER_URL
+from .server import TIMEOUT
 
-def week_key(day: date) -> str:
-    """ISO year-week, e.g. 2026-49."""
-    year, week, _ = day.isocalendar()
-    return f"{year}-{week:02d}"
+_LOGGER = logging.getLogger(__name__)
+REQUEST_HEADERS = (hdrs.AUTHORIZATION, hdrs.CONTENT_TYPE, hdrs.CONTENT_LENGTH, hdrs.IF_NONE_MATCH)
+ANSWER_HEADERS = (hdrs.CONTENT_TYPE, hdrs.ETAG, hdrs.CACHE_CONTROL)
 
 
-def _norm_week(key: str) -> str:
+async def _forward(request: web.Request, headers: dict[str, str]) -> web.StreamResponse:
+    """404 while the app is away: a tablet then keeps its token and its recipes."""
+    entries = request.app[KEY_HASS].config_entries.async_loaded_entries(DOMAIN)
+    if not entries:
+        raise web.HTTPNotFound
+    url = f"{SERVER_URL}{request.raw_path}"
+    data = request.content if request.can_read_body else None
     try:
-        year, week = key.split("-")
-        return f"{int(year)}-{int(week)}"
-    except ValueError:
-        return key
+        async with entries[0].runtime_data.session.request(
+            request.method, url, headers=headers, data=data, timeout=TIMEOUT
+        ) as resp:
+            out = {name: resp.headers[name] for name in ANSWER_HEADERS if name in resp.headers}
+            # A 401 as a response: as an exception, Home Assistant counts it as a failed login.
+            if "ndjson" not in resp.content_type:
+                answer = web.Response(status=resp.status, headers=out, body=await resp.read())
+                if resp.content_type == "application/json":
+                    answer.enable_compression()
+                return answer
+            stream = web.StreamResponse(status=resp.status, headers=out)
+            await stream.prepare(request)
+            async for chunk in resp.content.iter_any():
+                await stream.write(chunk)
+            await stream.write_eof()
+            return stream
+    except (ClientError, TimeoutError) as err:
+        _LOGGER.warning("The Preperoni app does not answer: %s", err)
+        raise web.HTTPNotFound from err
 
 
-def pick(mapping: Any, recipe_id: str) -> Any:
-    """Plan maps are keyed by the full id or its first 8 characters."""
-    if not isinstance(mapping, dict):
-        return None
-    if recipe_id in mapping:
-        return mapping[recipe_id]
-    return mapping.get(recipe_id[:8])
+def _headers(request: web.Request) -> dict[str, str]:
+    return {name: request.headers[name] for name in REQUEST_HEADERS if name in request.headers}
 
 
-def build_recipes(store: DocStore) -> dict[str, dict[str, Any]]:
-    """Chunk recipes + patches + overlay."""
-    out: dict[str, dict[str, Any]] = {}
-    for _, doc in sorted(store.collection("chunks").items()):
-        for recipe in doc["data"].get("recipes") or []:
-            if isinstance(recipe, dict) and recipe.get("id"):
-                out[recipe["id"]] = dict(recipe)
-    for doc_id, doc in store.collection("patches").items():
-        patch = doc["data"]
-        if doc_id in out:
-            out[doc_id].update(patch)
-        elif patch.get("title"):
-            out[doc_id] = dict(patch)
-        out.get(doc_id, {})["id"] = doc_id
-    overlay = store.data("state", "overlay") or {}
-    liked = overlay.get("liked") or {}
-    servings = overlay.get("servings") or {}
-    for rid, recipe in out.items():
-        if rid in liked:
-            recipe["liked_at"] = liked[rid]
-        if rid in servings:
-            recipe["servings"] = servings[rid]
-    return out
+class TabletView(HomeAssistantView):
+    """For the e-ink apps. They have no login here: the app checks the token of a paired tablet."""
+
+    url = "/api/preperoni/device/paired"
+    extra_urls = [url + "/{path:.+}", "/api/preperoni/pair/{path:code|token}"]
+    name = "api:preperoni:tablet"
+    requires_auth = False
+
+    async def get(self, request: web.Request, path: str = "") -> web.StreamResponse:
+        return await _forward(request, _headers(request))
+
+    async def post(self, request: web.Request, path: str = "") -> web.StreamResponse:
+        return await _forward(request, _headers(request))
 
 
-def raw_servings(store: DocStore) -> dict[str, Any]:
-    """Servings as imported. `build_recipes` replaces them with the wanted servings."""
-    out: dict[str, Any] = {}
-    for _, doc in sorted(store.collection("chunks").items()):
-        for recipe in doc["data"].get("recipes") or []:
-            if isinstance(recipe, dict) and recipe.get("id"):
-                out[recipe["id"]] = recipe.get("servings")
-    for doc_id, doc in store.collection("patches").items():
-        if "servings" in doc["data"]:
-            out[doc_id] = doc["data"]["servings"]
-    return out
+class TabletsView(HomeAssistantView):
+    """Lists, approves and removes tablets. Needs a login."""
 
+    url = "/api/preperoni/tablets"
+    name = "api:preperoni:tablets"
 
-def portions(store: DocStore) -> int | float:
-    """Household size."""
-    prefs = (store.data("state", "overlay") or {}).get("prefs") or {}
-    value = prefs.get("portions")
-    return value if isinstance(value, (int, float)) and value > 0 else DEFAULT_PORTIONS
+    async def get(self, request: web.Request) -> web.StreamResponse:
+        return await _forward(request, {})
 
-
-def scaled_ingredients(
-    recipe: dict[str, Any], people: int | float
-) -> list[dict[str, Any]]:
-    """Amounts are per `servings` (KptnCook: per one portion when missing)."""
-    factor = people / (recipe.get("servings") or 1)
-    out = []
-    for ing in recipe.get("ingredients") or []:
-        qty = ing.get("quantity")
-        if isinstance(qty, (int, float)) and not isinstance(qty, bool):
-            qty = round(qty * factor, 2)
-        out.append({"name": ing.get("name"), "quantity": qty, "unit": ing.get("unit")})
-    return out
-
-
-def _local_date(value: Any) -> date | None:
-    parsed = dt_util.parse_datetime(value) if isinstance(value, str) else None
-    return dt_util.as_local(parsed).date() if parsed else None
-
-
-def _plan_for(store: DocStore, key: str) -> dict[str, Any] | None:
-    want = _norm_week(key)
-    for doc_id, doc in store.collection("plans").items():
-        if _norm_week(str(doc["data"].get("weekKey") or doc_id)) == want:
-            return doc["data"]
-    return None
-
-
-@dataclass
-class WeekEntry:
-    """One recipe of the current week."""
-
-    id: str
-    day: str | None
-    status: str | None
-    carried: bool
-
-
-@dataclass
-class Snapshot:
-    """Everything the entities need, computed once per write."""
-
-    recipes: dict[str, dict[str, Any]]
-    week: str
-    entries: list[WeekEntry]
-    note: str
-    portions: int | float
-    cooked_today: str | None
-    today_choice: str | None
-    today_id: str | None = None
-
-
-def build_snapshot(store: DocStore, today: date | None = None) -> Snapshot:
-    """Compute the week and today's recipe."""
-    today = today or dt_util.now().date()
-    key = week_key(today)
-    recipes = build_recipes(store)
-    plan = _plan_for(store, key) or {}
-    ids = [i for i in plan.get("recipeIds") or [] if isinstance(i, str)]
-    entries = [
-        WeekEntry(
-            i,
-            pick(plan.get("days"), i),
-            pick(plan.get("status"), i),
-            False,
-        )
-        for i in ids
-    ]
-    prev = _plan_for(store, week_key(today - timedelta(days=7)))
-    if prev and str(prev.get("createdAt") or "")[:10] >= CARRY_FROM:
-        for i in prev.get("recipeIds") or []:
-            if (
-                isinstance(i, str)
-                and i not in ids
-                and not pick(prev.get("status"), i)
-                and not pick(prev.get("days"), i)
-            ):
-                entries.append(WeekEntry(i, None, None, True))
-
-    snap = Snapshot(
-        recipes, key, entries, plan.get("note") or "", portions(store), None, None
-    )
-    choice = store.data("state", "today") or {}
-    if choice.get("date") == today.isoformat():
-        snap.today_choice = choice.get("recipeId")
-    cooked = plan.get("cookedAt")
-    for e in entries:
-        if _local_date(pick(cooked, e.id)) == today:
-            snap.cooked_today = e.id
-            break
-    snap.today_id = _today_id(snap, today)
-    return snap
-
-
-def _today_id(snap: Snapshot, today: date) -> str | None:
-    if snap.today_choice:
-        return snap.today_choice if snap.today_choice in snap.recipes else None
-    if snap.cooked_today:
-        return snap.cooked_today
-    wanted = {5: "sat", 6: "sun"}.get(today.weekday())
-    if wanted:
-        for e in snap.entries:
-            if e.day == wanted and e.status != "discarded":
-                return e.id
-        return None
-    for e in snap.entries:
-        if not e.status and not e.day:
-            return e.id
-    return None
+    async def post(self, request: web.Request) -> web.StreamResponse:
+        headers = {k: v for k, v in _headers(request).items() if k != hdrs.AUTHORIZATION}
+        return await _forward(request, {**headers, "X-Signed-In-As": request["hass_user"].name or ""})
