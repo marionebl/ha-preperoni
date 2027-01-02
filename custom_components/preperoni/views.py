@@ -8,6 +8,8 @@ from aiohttp import ClientError, hdrs, web
 
 from homeassistant.components.http import KEY_HASS, HomeAssistantView
 
+from homeassistant.exceptions import HomeAssistantError
+
 from .const import DOMAIN, SERVER_URL
 from .server import TIMEOUT
 
@@ -58,6 +60,25 @@ class TabletView(HomeAssistantView):
     requires_auth = False
 
     async def get(self, request: web.Request, path: str = "") -> web.StreamResponse:
+        if path == "groceries":
+            token = request.headers.get(hdrs.AUTHORIZATION)
+            if not token:
+                return web.Response(status=401)
+            paired = await _forward(request.clone(rel_url=self.url), {hdrs.AUTHORIZATION: token})
+            if paired.status != 200:
+                return web.Response(status=paired.status)
+            entity = "todo.shopping_list"
+            try:
+                result = await request.app[KEY_HASS].services.async_call(
+                    "todo", "get_items", {"entity_id": entity, "status": ["needs_action"]},
+                    blocking=True, return_response=True,
+                )
+            except HomeAssistantError as err:
+                raise web.HTTPServiceUnavailable from err
+            if not result or "items" not in result.get(entity, {}):
+                raise web.HTTPServiceUnavailable
+            items = [item["summary"] for item in result[entity]["items"] if item.get("status") == "needs_action"]
+            return web.json_response(items, headers={hdrs.CACHE_CONTROL: "private, no-store"})
         return await _forward(request, _headers(request))
 
     async def post(self, request: web.Request, path: str = "") -> web.StreamResponse:

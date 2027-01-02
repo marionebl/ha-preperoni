@@ -148,6 +148,33 @@ async def test_the_chat_of_the_web_app(hass: HomeAssistant, app, setup, writer, 
     assert (await client.receive_json())["error"]["code"] == "not_ready"
 
 
+async def test_groceries_require_a_paired_tablet(hass: HomeAssistant, app, setup, hass_client_no_auth) -> None:
+    from homeassistant.core import SupportsResponse
+
+    calls = []
+
+    async def groceries(call):
+        calls.append(call.data["entity_id"])
+        return {"todo.shopping_list": {"items": [
+            {"summary": "Pears", "status": "needs_action", "uid": "private"},
+            {"summary": "Milk", "status": "completed"},
+        ]}}
+
+    hass.services.async_register("todo", "get_items", groceries, supports_response=SupportsResponse.ONLY)
+    client = await hass_client_no_auth()
+    url = f"{PAPER}/groceries"
+    headers = {"Authorization": "Bearer t"}
+    assert (await client.get(url)).status == 401
+    app.answers[PAPER] = web.Response(status=401)
+    assert (await client.get(url, headers=headers)).status == 401
+    assert not calls
+    app.answers[PAPER] = web.json_response({"recipes": []})
+    answer = await client.get(url, headers=headers)
+    assert await answer.json() == ["Pears"]
+    assert calls == ["todo.shopping_list"]
+    assert app.got[-1][1]["Authorization"] == "Bearer t"
+
+
 async def test_tablets_go_to_the_app_without_a_login(hass: HomeAssistant, app, setup, hass_client_no_auth) -> None:
     client = await hass_client_no_auth()
     app.answers[f"{PAPER}/picture/a/b"] = web.Response(body=b"png", headers={"ETag": '"1"', "X-Other": "1"})
