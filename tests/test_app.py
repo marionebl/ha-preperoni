@@ -175,6 +175,42 @@ async def test_groceries_require_a_paired_tablet(hass: HomeAssistant, app, setup
     assert app.got[-1][1]["Authorization"] == "Bearer t"
 
 
+async def test_grocery_edits(hass: HomeAssistant, app, setup, hass_client_no_auth) -> None:
+    from homeassistant.core import SupportsResponse
+
+    writes = []
+
+    async def record(call):
+        writes.append((call.service, call.data))
+
+    async def items(call):
+        return {"todo.shopping_list": {"items": [
+            {"summary": "Pears", "status": "needs_action", "uid": uid} for uid in ("a", "b")
+        ]}}
+
+    hass.services.async_register("todo", "get_items", items, supports_response=SupportsResponse.ONLY)
+    hass.services.async_register("todo", "add_item", record)
+    hass.services.async_register("todo", "update_item", record)
+    client = await hass_client_no_auth()
+    url = f"{PAPER}/groceries"
+    headers = {"Authorization": "Bearer t"}
+
+    async def send(body, status=200):
+        app.answers[PAPER] = web.json_response({}, status=status)
+        return (await client.post(url, headers=headers, json=body)).status
+
+    assert await send({"add": "Milk"}, 401) == 401
+    assert await send({"add": " "}) == 400
+    assert await send({"complete": "missing"}) == 409
+    assert not writes
+    assert await send({"add": " Milk "}) == 204
+    assert await send({"complete": "b"}) == 204
+    assert writes == [
+        ("add_item", {"entity_id": "todo.shopping_list", "item": "Milk"}),
+        ("update_item", {"entity_id": "todo.shopping_list", "item": "b", "status": "completed"}),
+    ]
+
+
 async def test_tablets_go_to_the_app_without_a_login(hass: HomeAssistant, app, setup, hass_client_no_auth) -> None:
     client = await hass_client_no_auth()
     app.answers[f"{PAPER}/picture/a/b"] = web.Response(body=b"png", headers={"ETag": '"1"', "X-Other": "1"})

@@ -24,7 +24,7 @@ async def _forward(request: web.Request, headers: dict[str, str]) -> web.StreamR
     if not entries:
         raise web.HTTPNotFound
     url = f"{SERVER_URL}{request.raw_path}"
-    data = request.content if request.can_read_body else None
+    data = request.content if request.method == "POST" and request.can_read_body else None
     try:
         async with entries[0].runtime_data.session.request(
             request.method, url, headers=headers, data=data, timeout=TIMEOUT
@@ -61,28 +61,62 @@ class TabletView(HomeAssistantView):
 
     async def get(self, request: web.Request, path: str = "") -> web.StreamResponse:
         if path == "groceries":
-            token = request.headers.get(hdrs.AUTHORIZATION)
-            if not token:
-                return web.Response(status=401)
-            paired = await _forward(request.clone(rel_url=self.url), {hdrs.AUTHORIZATION: token})
-            if paired.status != 200:
-                return web.Response(status=paired.status)
-            entity = "todo.shopping_list"
-            try:
-                result = await request.app[KEY_HASS].services.async_call(
-                    "todo", "get_items", {"entity_id": entity, "status": ["needs_action"]},
-                    blocking=True, return_response=True,
-                )
-            except HomeAssistantError as err:
-                raise web.HTTPServiceUnavailable from err
-            if not result or "items" not in result.get(entity, {}):
-                raise web.HTTPServiceUnavailable
-            items = [item["summary"] for item in result[entity]["items"] if item.get("status") == "needs_action"]
-            return web.json_response(items, headers={hdrs.CACHE_CONTROL: "private, no-store"})
+            return await self._groceries(request)
         return await _forward(request, _headers(request))
 
     async def post(self, request: web.Request, path: str = "") -> web.StreamResponse:
+        if path == "groceries":
+            return await self._groceries(request)
         return await _forward(request, _headers(request))
+
+    async def _groceries(self, request: web.Request) -> web.Response:
+        token = request.headers.get(hdrs.AUTHORIZATION)
+        if not token:
+            return web.Response(status=401)
+        check = request.clone(method="GET", rel_url=self.url)
+        paired = await _forward(check, {hdrs.AUTHORIZATION: token})
+        if paired.status != 200:
+            return web.Response(status=paired.status)
+
+        call = request.app[KEY_HASS].services.async_call
+        target = {"entity_id": "todo.shopping_list"}
+        change = None
+        if request.method == "POST":
+            if request.content_type != "application/json":
+                raise web.HTTPUnsupportedMediaType
+            try:
+                change = await request.json()
+            except ValueError as err:
+                raise web.HTTPBadRequest from err
+            if not isinstance(change, dict) or set(change) not in ({"add"}, {"complete"}):
+                raise web.HTTPBadRequest
+            value = next(iter(change.values()))
+            if not isinstance(value, str) or not value.strip() or len(value) > 512:
+                raise web.HTTPBadRequest
+
+        try:
+            if change and "add" in change:
+                await call("todo", "add_item", {**target, "item": value.strip()}, blocking=True)
+                return web.Response(status=204)
+            result = await call(
+                "todo", "get_items", {**target, "status": ["needs_action"]},
+                blocking=True, return_response=True,
+            )
+            if not result or "items" not in result.get("todo.shopping_list", {}):
+                raise web.HTTPServiceUnavailable
+            items = [item for item in result["todo.shopping_list"]["items"] if item.get("status") == "needs_action"]
+            if change:
+                if not any(item.get("uid") == value for item in items):
+                    raise web.HTTPConflict
+                await call("todo", "update_item", {**target, "item": value, "status": "completed"}, blocking=True)
+                return web.Response(status=204)
+        except HomeAssistantError as err:
+            raise web.HTTPServiceUnavailable from err
+        if request.query.get("details") == "1":
+            data = [{"uid": item["uid"], "summary": item["summary"]} for item in items]
+        else:
+            data = [item["summary"] for item in items]
+        return web.json_response(data, headers={hdrs.CACHE_CONTROL: "private, no-store"})
 
 
 class TabletsView(HomeAssistantView):
